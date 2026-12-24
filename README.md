@@ -122,7 +122,7 @@ Sifra is actively developed on **macOS** and **iOS**. Mac and iPhone are the ref
 - **Windows** shares nearly all its code with macOS and Linux. Testing on Windows is still limited.
 - **Android** is in early development.
 
-The built-in Dropbox registration is in development mode. Only accounts enabled for that app can connect.
+Both built-in Dropbox registrations accept additional users in development mode. Production approval is pending.
 
 **iCloud** sync is supported on iPhone, iPad and Mac. On macOS, it requires a signed build with a provisioning profile that grants CloudKit access to Sifra’s container. See [iCloud on macOS](#icloud-on-macos).
 
