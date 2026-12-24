@@ -109,7 +109,7 @@ After the updated vault syncs, use the current Recovery Words or pair with a dev
 ### Post-quantum cryptography
 
 Device pairing uses X25519, the established standard for key agreement, by default. It is already known that a sufficiently powerful quantum computer will break this form of key exchange one day. For this reason, Sifra already implements the alternative [X-Wing][x-wing] option, which combines X25519 and [ML-KEM-768][ml-kem].
-The X-Wing option may not yet be available on the iOS App Store because of Apple's restrictions on experimental algorithms. It is already available in all builds in this repository.
+X-Wing is enabled in the GitHub builds. The iOS TestFlight build disables it and uses X25519 for pairing.
 
 ## Development status
 
@@ -146,6 +146,10 @@ For iCloud sync on macOS, use `task package:macos` with a provisioning profile t
 ### iPhone and iPad
 
 Use `task ios:sim:build` with Xcode on an Apple silicon Mac to build for the simulator. For a physical device with Password AutoFill, select the **Sifra-AutoFill** scheme in [the Xcode project](app/ios/Sifra.xcodeproj) and choose your signing team. You can also use `task ios:device:install DEVICE="Your iPhone Name"`. On the device, enable Sifra in **Settings → General → AutoFill & Passwords**, then turn on **Use in Password AutoFill** for each vault you want to use.
+
+For TestFlight, sign in to Xcode with the release team's account and run `app/ios/tools/upload-testflight.sh BUILD_NUMBER` with a build number higher than the last one uploaded. The script builds the app and its AutoFill extension with `SIFRA_XWING=NO`, checks the archive for X-Wing symbols, and uploads with the requested build number.
+
+In App Store Connect, declare standard encryption implemented outside Apple's operating system. For the current distribution plan, answer **No** when asked whether Sifra will be distributed in France. Review [Apple's encryption documentation requirements](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/) if the distribution plan or the app's cryptography changes.
 
 ### Android
 
