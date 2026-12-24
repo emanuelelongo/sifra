@@ -126,6 +126,10 @@ The built-in Dropbox registration is in development mode. Only accounts enabled 
 
 **S3** sync supports Amazon S3 and compatible services using your own bucket and credentials. Sifra checks that the endpoint enforces conditional writes before enabling automatic uploads.
 
+## Downloads
+
+Find packaged builds and checksums in [GitHub Releases](https://github.com/emanuelelongo/sifra/releases). See the [download and installation notes](docs/downloads.md) for platform and signing requirements.
+
 ## Build from source
 
 Install Rust and [Task](https://taskfile.dev/). Run the following commands from the repository root.

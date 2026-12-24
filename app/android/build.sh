@@ -47,6 +47,7 @@ printf '%s  %s\n' 71de5d89341b5fcf5dd89da7f44e84d825d0e084cdf3ec77c9abe26b0f0ceb
     -ldl -llog -lm -o "$work/apk/lib/arm64-v8a/libsifra_android.so"
 cp -R res/. "$work/res/"
 cp -R assets/. "$work/assets/"
+cp ../../LICENSE "$work/assets/licenses/Sifra.txt"
 cp ../assets/plex-mono/IBMPlexMono-Regular.ttf "$work/res/font/plex_regular.ttf"
 cp ../assets/plex-mono/IBMPlexMono-SemiBold.ttf "$work/res/font/plex_semibold.ttf"
 cp ../assets/plex-mono/LICENSE.txt "$work/assets/licenses/IBM-Plex-Mono.txt"

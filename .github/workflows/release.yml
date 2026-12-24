@@ -1,0 +1,224 @@
+name: Release builds
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RUSTUP_TOOLCHAIN: '1.99.1'
+
+concurrency:
+  group: release-builds-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  desktop:
+    name: Desktop (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-26, platform: macos-arm64 }
+          - { runner: macos-26-intel, platform: macos-x64 }
+          - { runner: windows-2025, platform: windows-x64 }
+          - { runner: ubuntu-24.04, platform: linux-x64 }
+    env:
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+        shell: bash
+      - if: runner.os == 'Linux'
+        name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgl-dev libwayland-dev libx11-dev libxkbcommon-dev
+      - name: Build and package macOS app
+        if: runner.os == 'macOS'
+        run: |
+          app/package-macos.sh
+          mkdir -p dist "package/Sifra-$PLATFORM/Licenses"
+          cp LICENSE "package/Sifra-$PLATFORM/"
+          cp app/assets/Inter-LICENSE.txt "package/Sifra-$PLATFORM/Licenses/"
+          ditto app/build/macos/Sifra.app "package/Sifra-$PLATFORM/Sifra.app"
+          ditto -c -k --sequesterRsrc --keepParent "package/Sifra-$PLATFORM" "dist/Sifra-$PLATFORM.zip"
+      - name: Build and package Linux app
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --locked --release --manifest-path app/Cargo.toml
+          dir="package/Sifra-$PLATFORM"
+          mkdir -p dist "$dir/Licenses"
+          cp LICENSE app/target/release/sifra app/assets/sifra.desktop "$dir/"
+          cp app/assets/SifraMacIcon-256.png "$dir/sifra-app.png"
+          cp app/assets/Inter-LICENSE.txt "$dir/Licenses/"
+          cp app/assets/plex-mono/LICENSE.txt "$dir/Licenses/IBM-Plex-Mono.txt"
+          tar -C package -czf "dist/Sifra-$PLATFORM.tar.gz" "Sifra-$PLATFORM"
+      - name: Build and package Windows app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo build --locked --release --manifest-path app/Cargo.toml
+          $dir = "package/Sifra-$env:PLATFORM"
+          New-Item -ItemType Directory -Force "dist","$dir/Licenses" | Out-Null
+          Copy-Item LICENSE,app/target/release/sifra.exe $dir
+          Copy-Item app/assets/Inter-LICENSE.txt "$dir/Licenses/"
+          Copy-Item app/assets/plex-mono/LICENSE.txt "$dir/Licenses/IBM-Plex-Mono.txt"
+          Compress-Archive -Path $dir -DestinationPath "dist/Sifra-$env:PLATFORM.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Sifra-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+
+  ios:
+    name: iOS (device and simulator)
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust targets
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+      - name: Build iOS artifacts
+        run: |
+          mkdir -p dist
+          for variant in simulator device; do
+            if [[ "$variant" = simulator ]]; then
+              scheme=Sifra
+              destination='generic/platform=iOS Simulator'
+              sdk=iphonesimulator
+              name=Sifra-iOS-simulator-arm64
+            else
+              scheme=Sifra-AutoFill
+              destination='generic/platform=iOS'
+              sdk=iphoneos
+              name=Sifra-iOS-device-unsigned
+            fi
+            xcodebuild -project app/ios/Sifra.xcodeproj -scheme "$scheme" \
+              -configuration Release -destination "$destination" \
+              -derivedDataPath "app/ios/build/release-$variant" CODE_SIGNING_ALLOWED=NO build
+            bundle="app/ios/build/release-$variant/Build/Products/Release-$sdk/Sifra.app"
+            if [[ "$variant" = device ]]; then
+              test -d "$bundle/PlugIns/SifraAutoFill.appex"
+            fi
+            mkdir -p "package/$name"
+            cp LICENSE "package/$name/"
+            ditto "$bundle" "package/$name/Sifra.app"
+            ditto -c -k --sequesterRsrc --keepParent "package/$name" "dist/$name.zip"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Sifra-iOS
+          path: dist/*.zip
+          if-no-files-found: error
+
+  android:
+    name: Android (ARM64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK and Rust target
+        run: |
+          sdkmanager --licenses < <(yes) > /dev/null
+          sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;28.2.13676358'
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          rustup target add aarch64-linux-android
+      - name: Build debug-signed APK
+        run: |
+          app/android/build.sh
+          mkdir -p dist
+          cp app/android/build/sifra-debug.apk dist/Sifra-Android-arm64-debug.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Sifra-Android
+          path: dist/*.apk
+          if-no-files-found: error
+
+  extensions:
+    name: Browser extensions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Package Chrome, Brave and Firefox extensions
+        run: |
+          app/chrome/build.sh
+          app/firefox/build.sh
+          mkdir -p dist
+          cp app/chrome/build/Sifra-Chrome-Extension.zip dist/
+          cp app/firefox/build/Sifra-Firefox-Extension.zip dist/
+          for archive in dist/*.zip; do
+            unzip -tq "$archive"
+            unzip -p "$archive" LICENSE | cmp LICENSE -
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Sifra-extensions
+          path: dist/*.zip
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [desktop, ios, android, extensions]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: Sifra-*
+          path: dist
+          merge-multiple: true
+      - name: Publish complete release with checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+          assets=(
+            Sifra-macos-arm64.zip Sifra-macos-x64.zip Sifra-windows-x64.zip Sifra-linux-x64.tar.gz
+            Sifra-iOS-simulator-arm64.zip Sifra-iOS-device-unsigned.zip Sifra-Android-arm64-debug.apk
+            Sifra-Chrome-Extension.zip Sifra-Firefox-Extension.zip
+          )
+          cd dist
+          sha256sum "${assets[@]}" > SHA256SUMS.txt
+          flags=()
+          if [[ "$RELEASE_TAG" == *-* ]]; then flags+=(--prerelease); fi
+          if draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft 2>/dev/null); then
+            [[ "$draft" == true ]] || { echo "Release already published."; exit 1; }
+          else
+            gh release create "$RELEASE_TAG" --verify-tag --draft "${flags[@]}" \
+              --title "Sifra $RELEASE_TAG" --notes-file ../docs/downloads.md
+          fi
+          gh release upload "$RELEASE_TAG" "${assets[@]}" SHA256SUMS.txt --clobber
+          gh release edit "$RELEASE_TAG" --draft=false
