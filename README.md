@@ -43,6 +43,8 @@ If you enable **Check compromised passwords** in a vault's security settings, Si
 
 Each vault syncs directly with the storage account you choose.
 
+See the [privacy policy](docs/privacy.md) for what Sifra shares with storage providers and how to disconnect access.
+
 ### Supported cloud providers
 
 - **Dropbox** — Choose **App folder** to limit Sifra’s access to its own folder, or **Full Dropbox** if you want to select any folder, for example a shared one.
