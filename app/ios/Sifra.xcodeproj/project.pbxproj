@@ -280,7 +280,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -euo pipefail\nexport PATH=\"$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"\nif [ \"${PLATFORM_NAME:-iphonesimulator}\" = \"iphonesimulator\" ]; then\n  TARGET=\"aarch64-apple-ios-sim\"\nelse\n  TARGET=\"aarch64-apple-ios\"\nfi\nmkdir -p \"$SRCROOT/build\"\nset --\nif [ \"${SIFRA_XWING:-YES}\" = NO ]; then\n  set -- --no-default-features\nfi\ncargo build --locked --release --target \"$TARGET\" --manifest-path \"$SRCROOT/SifraCore/Cargo.toml\" \"$@\"\ncp \"$SRCROOT/SifraCore/target/$TARGET/release/libsifra_core.a\" \"$SRCROOT/build/libsifra_core.a\"\n";
+			shellScript = "set -euo pipefail\nexport PATH=\"$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"\nif [ \"${PLATFORM_NAME:-iphonesimulator}\" = \"iphonesimulator\" ]; then\n  TARGET=\"aarch64-apple-ios-sim\"\nelse\n  TARGET=\"aarch64-apple-ios\"\nfi\nmkdir -p \"$SRCROOT/build\"\nset --\nif [ \"${SIFRA_XWING:-YES}\" = NO ]; then\n  set -- --no-default-features\nfi\n\"${SIFRA_CARGO:-cargo}\" build --locked --release --target \"$TARGET\" --manifest-path \"$SRCROOT/SifraCore/Cargo.toml\" \"$@\"\ncp \"$SRCROOT/SifraCore/target/$TARGET/release/libsifra_core.a\" \"$SRCROOT/build/libsifra_core.a\"\n";
 		};
 		D00000000000000000000054 = {
 			isa = PBXShellScriptBuildPhase;
@@ -299,7 +299,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -euo pipefail\nexport PATH=\"$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"\nif [ \"${PLATFORM_NAME:-iphonesimulator}\" = \"iphonesimulator\" ]; then\n  TARGET=\"aarch64-apple-ios-sim\"\nelse\n  TARGET=\"aarch64-apple-ios\"\nfi\nmkdir -p \"$SRCROOT/build\"\nset --\nif [ \"${SIFRA_XWING:-YES}\" = NO ]; then\n  set -- --no-default-features\nfi\ncargo build --locked --release --target \"$TARGET\" --manifest-path \"$SRCROOT/SifraCore/Cargo.toml\" \"$@\"\ncp \"$SRCROOT/SifraCore/target/$TARGET/release/libsifra_core.a\" \"$SRCROOT/build/libsifra_core.a\"\n";
+			shellScript = "set -euo pipefail\nexport PATH=\"$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"\nif [ \"${PLATFORM_NAME:-iphonesimulator}\" = \"iphonesimulator\" ]; then\n  TARGET=\"aarch64-apple-ios-sim\"\nelse\n  TARGET=\"aarch64-apple-ios\"\nfi\nmkdir -p \"$SRCROOT/build\"\nset --\nif [ \"${SIFRA_XWING:-YES}\" = NO ]; then\n  set -- --no-default-features\nfi\n\"${SIFRA_CARGO:-cargo}\" build --locked --release --target \"$TARGET\" --manifest-path \"$SRCROOT/SifraCore/Cargo.toml\" \"$@\"\ncp \"$SRCROOT/SifraCore/target/$TARGET/release/libsifra_core.a\" \"$SRCROOT/build/libsifra_core.a\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

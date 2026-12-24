@@ -56,7 +56,7 @@ jobs:
             architecture=x86_64
           fi
           rustup target add "$target"
-          CARGO_BUILD_TARGET="$target" app/package-macos.sh
+          CARGO_BUILD_TARGET="$target" rustup run "$RUSTUP_TOOLCHAIN" app/package-macos.sh
           test "$(lipo -archs app/build/macos/Sifra.app/Contents/MacOS/sifra)" = "$architecture"
           mkdir -p dist "package/Sifra-$PLATFORM/Licenses"
           cp LICENSE "package/Sifra-$PLATFORM/"
@@ -105,6 +105,8 @@ jobs:
           rustup target add aarch64-apple-ios aarch64-apple-ios-sim
       - name: Build iOS artifacts
         run: |
+          cargo_path=$(rustup which cargo)
+          rustc_path=$(rustup which rustc)
           mkdir -p dist
           for variant in simulator device; do
             if [[ "$variant" = simulator ]]; then
@@ -121,7 +123,7 @@ jobs:
             xcodebuild -project app/ios/Sifra.xcodeproj -scheme "$scheme" \
               -configuration Release -destination "$destination" \
               -derivedDataPath "app/ios/build/release-$variant" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
-              RUSTUP_TOOLCHAIN="$RUSTUP_TOOLCHAIN" build
+              SIFRA_CARGO="$cargo_path" RUSTC="$rustc_path" build
             bundle="app/ios/build/release-$variant/Build/Products/Release-$sdk/Sifra.app"
             test "$(lipo -archs "$bundle/Sifra")" = arm64
             if [[ "$variant" = device ]]; then
