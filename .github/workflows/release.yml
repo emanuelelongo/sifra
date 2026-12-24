@@ -119,8 +119,8 @@ jobs:
               name=Sifra-iOS-device-unsigned
             fi
             xcodebuild -project app/ios/Sifra.xcodeproj -scheme "$scheme" \
-              -configuration Release -destination "$destination" -arch arm64 \
-              -derivedDataPath "app/ios/build/release-$variant" CODE_SIGNING_ALLOWED=NO build
+              -configuration Release -destination "$destination" \
+              -derivedDataPath "app/ios/build/release-$variant" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
             bundle="app/ios/build/release-$variant/Build/Products/Release-$sdk/Sifra.app"
             test "$(lipo -archs "$bundle/Sifra")" = arm64
             if [[ "$variant" = device ]]; then
