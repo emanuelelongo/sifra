@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Sifra
+Exec=/bin/sh -c "exec \\"\\$HOME/.local/bin/sifra\\""
+Icon=sifra-app
+Terminal=false
+Categories=Utility;
+StartupWMClass=sifra

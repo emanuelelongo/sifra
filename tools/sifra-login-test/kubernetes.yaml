@@ -1,0 +1,103 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sifra-login-test
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sifra-login-test
+  namespace: sifra-login-test
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: sifra-login-test
+  template:
+    metadata:
+      labels:
+        app: sifra-login-test
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: site
+          image: docker.io/library/sifra-login-test:local
+          imagePullPolicy: Never
+          env:
+            - name: TEST_ORIGIN
+              value: https://test-sifra-login.0x7f.it
+            - name: NODE_OPTIONS
+              value: --max-old-space-size=64
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          resources:
+            requests:
+              cpu: 25m
+              memory: 48Mi
+            limits:
+              cpu: 500m
+              memory: 192Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sifra-login-test
+  namespace: sifra-login-test
+spec:
+  selector:
+    app: sifra-login-test
+  ports:
+    - port: 80
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: sifra-login-test
+  namespace: sifra-login-test
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-ovh-dns01
+    external-dns.kubernetes.io/managed: sifra-login-test
+    external-dns.kubernetes.io/target: 192.168.1.42
+    external-dns.kubernetes.io/ttl: "60"
+    nginx.ingress.kubernetes.io/whitelist-source-range: 192.168.1.0/24
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/limit-rps: "5"
+    nginx.ingress.kubernetes.io/proxy-body-size: "64k"
+    nginx.ingress.kubernetes.io/client-body-buffer-size: "64k"
+    nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/enable-access-log: "false"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [test-sifra-login.0x7f.it]
+      secretName: sifra-login-test-tls
+  rules:
+    - host: test-sifra-login.0x7f.it
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: sifra-login-test
+                port:
+                  number: 80

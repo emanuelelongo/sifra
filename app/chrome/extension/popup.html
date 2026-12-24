@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sifra</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<main>
+  <header>
+    <img src="icons/sifra-128.png" id="brand-icon" class="brand-icon" width="44" height="44" alt="">
+    <div class="brand">
+      <h1>Sifra</h1>
+    </div>
+    <button id="open-settings" class="secondary" type="button" aria-label="Extension settings" title="Extension settings">⚙</button>
+  </header>
+  <p id="status" class="status" role="status" aria-live="polite"></p>
+  <form id="connection" hidden autocomplete="off">
+    <h2 id="connection-title"></h2>
+    <p id="connection-info" class="muted"></p>
+    <div id="master-password-field" hidden>
+      <label for="master-password">Master password</label>
+      <input id="master-password" type="password" autocomplete="off">
+    </div>
+    <div class="actions">
+      <button id="retry" class="secondary" type="button">Try again</button>
+      <button id="use-master-password" class="secondary" type="button" hidden>Use master password</button>
+      <button id="unlock" type="submit" hidden>Unlock</button>
+    </div>
+  </form>
+  <section id="site" aria-label="Website logins" hidden>
+    <p id="site-info" class="muted" aria-live="polite"></p>
+    <input id="login-search" type="search" aria-label="Filter logins for this site" placeholder="Filter logins for this site" autocomplete="off" spellcheck="false" hidden>
+    <ul id="logins"></ul>
+    <div class="actions">
+      <button id="open-global-search" class="secondary" type="button">Search all entries</button>
+      <button id="capture" class="secondary" type="button" hidden>Save login from page</button>
+    </div>
+  </section>
+  <section id="global-search" hidden>
+    <div class="section-heading">
+      <h2>Search all entries</h2>
+      <button id="close-global-search" class="secondary" type="button">Back</button>
+    </div>
+    <input id="global-query" type="search" aria-label="Search all entries" placeholder="Title, username, website, or vault" maxlength="256" autocomplete="off" spellcheck="false">
+    <p id="global-info" class="muted" role="status"></p>
+    <ul id="global-results"></ul>
+  </section>
+  <section id="settings" hidden>
+    <h2>Extension settings</h2>
+    <div id="vault-setting" hidden>
+      <label for="vault-picker">Vault for website logins</label>
+      <select id="vault-picker"></select>
+    </div>
+    <label class="setting"><input id="auto-save-enabled" type="checkbox"> Ask to save logins</label>
+    <label class="setting" id="passkey-setting" hidden><input id="passkeys-enabled" type="checkbox"> Offer to use passkeys</label>
+    <p class="muted">Reload any open sign-in pages after changing these options.</p>
+    <details class="companion-links">
+      <summary>Apps &amp; extensions</summary>
+      <nav aria-label="Apps &amp; extensions">
+        <a href="https://github.com/emanuelelongo/sifra#build-and-test" target="_blank" rel="noreferrer">Desktop app</a>
+        <a href="https://github.com/emanuelelongo/sifra/tree/main/app/ios" target="_blank" rel="noreferrer">iPhone &amp; iPad app</a>
+        <a href="https://github.com/emanuelelongo/sifra/tree/main/app/android" target="_blank" rel="noreferrer">Android app</a>
+        <a href="https://github.com/emanuelelongo/sifra/tree/main/app/ios/SifraAutoFill" target="_blank" rel="noreferrer">iOS Password AutoFill extension</a>
+        <a href="https://github.com/emanuelelongo/sifra/tree/main/app/chrome" target="_blank" rel="noreferrer">Chrome &amp; Brave extension</a>
+        <a href="https://github.com/emanuelelongo/sifra/tree/main/app/firefox" target="_blank" rel="noreferrer">Firefox extension</a>
+      </nav>
+    </details>
+    <div class="actions"><button id="close-settings" class="secondary" type="button">Done</button></div>
+  </section>
+  <form id="passkey" hidden>
+    <h2>Use passkey</h2>
+    <p id="passkey-origin" class="muted"></p>
+    <label for="passkey-choice">Entry</label>
+    <select id="passkey-choice" required></select>
+    <div class="actions">
+      <button id="passkey-dismiss" class="secondary" type="button">Cancel</button>
+      <button type="submit">Use passkey</button>
+    </div>
+  </form>
+  <form id="auto-save" hidden>
+    <h2 id="auto-save-title">Save login?</h2>
+    <label for="auto-save-vault">Vault</label>
+    <select id="auto-save-vault"></select>
+    <div id="auto-save-entry" hidden>
+      <label for="auto-save-choice">Entry</label>
+      <select id="auto-save-choice" required></select>
+    </div>
+    <dl class="login-preview">
+      <dt>Website</dt><dd id="auto-save-origin"></dd>
+      <dt>Username</dt><dd id="auto-save-username"></dd>
+      <dt id="auto-save-password-label">Password</dt><dd aria-label="Password hidden">••••••••</dd>
+    </dl>
+    <div class="actions">
+      <button id="auto-save-dismiss" class="secondary" type="button">Not now</button>
+      <button id="auto-save-submit" type="submit">Save new login</button>
+    </div>
+  </form>
+  <form id="save" hidden>
+    <h2 id="save-title">Save login</h2>
+    <dl class="login-preview">
+      <dt>Website</dt><dd id="save-website"></dd>
+      <dt>Vault</dt><dd id="save-vault"></dd>
+      <dt id="save-password-label" hidden>Password</dt><dd id="save-password" aria-label="Password hidden" hidden>••••••••</dd>
+    </dl>
+    <label id="username-label" for="username">Username</label>
+    <input id="username" maxlength="4096" spellcheck="false" autocomplete="off">
+    <div id="save-entry" hidden>
+      <label for="destination">Entry</label>
+      <select id="destination"></select>
+    </div>
+    <div class="actions">
+      <button id="cancel" class="secondary" type="button">Cancel</button>
+      <button id="save-submit" type="submit">Save login</button>
+    </div>
+  </form>
+</main>
+<script type="module" src="popup.js"></script>
+</body>
+</html>

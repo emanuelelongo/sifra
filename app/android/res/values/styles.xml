@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="SifraTheme" parent="@android:style/Theme.Material.NoActionBar" />
+    <style name="SifraPaperTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#24446b</item>
+    </style>
+    <style name="SifraClassicTypography">
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+    <style name="SifraMonoTypography">
+        <item name="android:fontFamily">@font/plex_mono</item>
+    </style>
+</resources>

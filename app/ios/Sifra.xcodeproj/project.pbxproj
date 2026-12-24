@@ -1,0 +1,512 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+        A00000000000000000000171 = {isa = PBXBuildFile; fileRef = B00000000000000000000171; };
+        A00000000000000000000172 = {isa = PBXBuildFile; fileRef = B00000000000000000000171; };
+		A00000000000000000000001 /* SifraApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000001 /* SifraApp.swift */; };
+		A00000000000000000000002 /* SifraTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000002 /* SifraTheme.swift */; };
+		A00000000000000000000003 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000003 /* Models.swift */; };
+		A00000000000000000000004 /* SifraCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000004 /* SifraCore.swift */; };
+		A00000000000000000000005 /* VaultStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000005 /* VaultStore.swift */; };
+		A00000000000000000000006 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000006 /* OnboardingView.swift */; };
+		A00000000000000000000007 /* UnlockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000007 /* UnlockView.swift */; };
+		A00000000000000000000008 /* VaultHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000008 /* VaultHomeView.swift */; };
+		A00000000000000000000009 /* EntryDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000009 /* EntryDetailView.swift */; };
+		A00000000000000000000040 /* OneTimeCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000040 /* OneTimeCode.swift */; };
+		A0000000000000000000000A /* EntryEditView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000000A /* EntryEditView.swift */; };
+		A0000000000000000000000B /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000000B /* SettingsView.swift */; };
+		A0000000000000000000000C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000000B1 /* Assets.xcassets */; };
+		A0000000000000000000000D /* CloudSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000000F /* CloudSyncService.swift */; };
+		A00000000000000000000048 /* BiometricVaultAccess.swift in AutoFill Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000010 /* BiometricVaultAccess.swift */; };
+		A00000000000000000000049 /* SifraTheme.swift in AutoFill Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000002 /* SifraTheme.swift */; };
+		A0000000000000000000004A /* Assets.xcassets in AutoFill Resources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000000B1 /* Assets.xcassets */; };
+		A0000000000000000000000E /* BiometricVaultAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000010 /* BiometricVaultAccess.swift */; };
+		A00000000000000000000041 = {isa = PBXBuildFile; fileRef = B00000000000000000000041; };
+		A00000000000000000000042 = {isa = PBXBuildFile; fileRef = B00000000000000000000041; };
+		A00000000000000000000043 = {isa = PBXBuildFile; fileRef = B00000000000000000000042; };
+		A00000000000000000000044 = {isa = PBXBuildFile; fileRef = B00000000000000000000043; };
+		A00000000000000000000045 = {isa = PBXBuildFile; fileRef = B00000000000000000000003; };
+		A00000000000000000000046 = {isa = PBXBuildFile; fileRef = B00000000000000000000004; };
+		A00000000000000000000047 = {isa = PBXBuildFile; fileRef = B00000000000000000000044; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A00000000000000000000107 = {isa = PBXBuildFile; fileRef = B00000000000000000000007 /* UnlockView.swift */; };
+		A00000000000000000000103 = {isa = PBXBuildFile; fileRef = B00000000000000000000003 /* Models.swift */; };
+		A00000000000000000000108 = {isa = PBXBuildFile; fileRef = B00000000000000000000008 /* VaultHomeView.swift */; };
+		A00000000000000000000140 = {isa = PBXBuildFile; fileRef = B00000000000000000000040 /* OneTimeCode.swift */; };
+		A00000000000000000000105 = {isa = PBXBuildFile; fileRef = B00000000000000000000005 /* VaultStore.swift */; };
+		A00000000000000000000109 = {isa = PBXBuildFile; fileRef = B00000000000000000000009 /* EntryDetailView.swift */; };
+		A0000000000000000000010E = {isa = PBXBuildFile; fileRef = B00000000000000000000010 /* BiometricVaultAccess.swift */; };
+		A00000000000000000000141 = {isa = PBXBuildFile; fileRef = B00000000000000000000041; };
+		A00000000000000000000106 = {isa = PBXBuildFile; fileRef = B00000000000000000000006 /* OnboardingView.swift */; };
+		A0000000000000000000010B = {isa = PBXBuildFile; fileRef = B0000000000000000000000B /* SettingsView.swift */; };
+		A0000000000000000000010D = {isa = PBXBuildFile; fileRef = B0000000000000000000000F /* CloudSyncService.swift */; };
+		A00000000000000000000102 = {isa = PBXBuildFile; fileRef = B00000000000000000000002 /* SifraTheme.swift */; };
+		A00000000000000000000104 = {isa = PBXBuildFile; fileRef = B00000000000000000000004 /* SifraCore.swift */; };
+		A00000000000000000000101 = {isa = PBXBuildFile; fileRef = B00000000000000000000001 /* SifraApp.swift */; };
+		A0000000000000000000010A = {isa = PBXBuildFile; fileRef = B0000000000000000000000A /* EntryEditView.swift */; };
+		A0000000000000000000010C = {isa = PBXBuildFile; fileRef = B0000000000000000000000B1 /* Assets.xcassets */; };
+		A00000000000000000000161 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000160 /* PrivacyInfo.xcprivacy */; };
+		A00000000000000000000162 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000160 /* PrivacyInfo.xcprivacy */; };
+		A00000000000000000000211 /* plex-mono in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000210 /* plex-mono */; };
+		A00000000000000000000212 /* plex-mono in Signed Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000210 /* plex-mono */; };
+		A00000000000000000000213 /* plex-mono in AutoFill Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000210 /* plex-mono */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+        B00000000000000000000171 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = CloudKitVault.m; path = ../../apple/CloudKitVault.m; sourceTree = "<group>"; };
+		B00000000000000000000001 /* SifraApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SifraApp.swift; sourceTree = "<group>"; };
+		B00000000000000000000002 /* SifraTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SifraTheme.swift; sourceTree = "<group>"; };
+		B00000000000000000000003 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		B00000000000000000000004 /* SifraCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SifraCore.swift; sourceTree = "<group>"; };
+		B00000000000000000000005 /* VaultStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultStore.swift; sourceTree = "<group>"; };
+		B00000000000000000000006 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
+		B00000000000000000000007 /* UnlockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnlockView.swift; sourceTree = "<group>"; };
+		B00000000000000000000008 /* VaultHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultHomeView.swift; sourceTree = "<group>"; };
+		B00000000000000000000009 /* EntryDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryDetailView.swift; sourceTree = "<group>"; };
+		B00000000000000000000040 /* OneTimeCode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OneTimeCode.swift; sourceTree = "<group>"; };
+		B0000000000000000000000A /* EntryEditView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryEditView.swift; sourceTree = "<group>"; };
+		B0000000000000000000000B /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		B0000000000000000000000B1 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B00000000000000000000160 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		B0000000000000000000000C /* Sifra-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Sifra-Bridging-Header.h"; sourceTree = "<group>"; };
+		B0000000000000000000000D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B0000000000000000000000E /* Sifra.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Sifra.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B0000000000000000000000F /* CloudSyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncService.swift; sourceTree = "<group>"; };
+		B00000000000000000000010 /* BiometricVaultAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BiometricVaultAccess.swift; sourceTree = "<group>"; };
+		B00000000000000000000041 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoFillVault.swift; sourceTree = "<group>"; };
+		B00000000000000000000042 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasskeyCeremony.swift; sourceTree = "<group>"; };
+		B00000000000000000000043 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialProvider.swift; sourceTree = "<group>"; };
+		B00000000000000000000044 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = SifraAutoFill.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B00000000000000000000050 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Sifra.xcconfig; sourceTree = "<group>"; };
+		B00000000000000000000051 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Sifra.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B00000000000000000000210 /* plex-mono */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "plex-mono"; path = "../../assets/plex-mono"; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		D00000000000000000000002 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D00000000000000000000052 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		C00000000000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				B00000000000000000000050,
+				C00000000000000000000041,
+				C00000000000000000000002 /* Sifra */,
+				B0000000000000000000000D /* Info.plist */,
+				C00000000000000000000003 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		C00000000000000000000002 /* Sifra */ = {
+			isa = PBXGroup;
+			children = (
+				B00000000000000000000041,
+				B00000000000000000000001 /* SifraApp.swift */,
+				B00000000000000000000002 /* SifraTheme.swift */,
+				B00000000000000000000003 /* Models.swift */,
+				B00000000000000000000004 /* SifraCore.swift */,
+				B00000000000000000000005 /* VaultStore.swift */,
+				B00000000000000000000006 /* OnboardingView.swift */,
+				B00000000000000000000007 /* UnlockView.swift */,
+				B00000000000000000000008 /* VaultHomeView.swift */,
+				B00000000000000000000009 /* EntryDetailView.swift */,
+				B00000000000000000000040 /* OneTimeCode.swift */,
+				B0000000000000000000000A /* EntryEditView.swift */,
+				B0000000000000000000000B /* SettingsView.swift */,
+				B00000000000000000000010 /* BiometricVaultAccess.swift */,
+				B0000000000000000000000B1 /* Assets.xcassets */,
+				B00000000000000000000210 /* plex-mono */,
+				B00000000000000000000160 /* PrivacyInfo.xcprivacy */,
+				B0000000000000000000000C /* Sifra-Bridging-Header.h */,
+				B0000000000000000000000F /* CloudSyncService.swift */,
+                B00000000000000000000171,
+			);
+			path = Sifra;
+			sourceTree = "<group>";
+		};
+		C00000000000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				B00000000000000000000044,
+				B0000000000000000000000E /* Sifra.app */,
+				B00000000000000000000051,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		C00000000000000000000041 = {isa = PBXGroup; children = (B00000000000000000000042, B00000000000000000000043); path = SifraAutoFill; sourceTree = "<group>"; };
+/* End PBXGroup section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+        D00000000000000000000042 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (A00000000000000000000047); name = "Embed AutoFill Extension"; runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXNativeTarget section */
+		E00000000000000000000001 /* Sifra */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F00000000000000000000002 /* Build configuration list for PBXNativeTarget "Sifra" */;
+			buildPhases = (
+				D00000000000000000000042,
+				D00000000000000000000001 /* Sources */,
+				D00000000000000000000002 /* Frameworks */,
+				D00000000000000000000003 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (E00000000000000000000042);
+			name = Sifra;
+			productName = Sifra;
+			productReference = B0000000000000000000000E /* Sifra.app */;
+			productType = "com.apple.product-type.application";
+		};
+		E00000000000000000000041 = {isa = PBXNativeTarget; buildConfigurationList = F00000000000000000000041; buildPhases = (D00000000000000000000004, D00000000000000000000041, D0000000000000000000004B); buildRules = (); dependencies = (); name = SifraAutoFill; productName = SifraAutoFill; productReference = B00000000000000000000044; productType = "com.apple.product-type.app-extension"; };
+		E00000000000000000000050 = {isa = PBXNativeTarget; buildConfigurationList = F00000000000000000000050; buildPhases = (D00000000000000000000054, D00000000000000000000051, D00000000000000000000052, D00000000000000000000053); buildRules = (); dependencies = (); name = SifraLocal; productName = Sifra; productReference = B00000000000000000000051; productType = "com.apple.product-type.application"; };
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		E00000000000000000000002 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2660;
+				LastUpgradeCheck = 2660;
+				TargetAttributes = {
+                    E00000000000000000000041 = {
+                        SystemCapabilities = {
+                            com.apple.ApplicationGroups.iOS = {enabled = 1; };
+                            com.apple.AutoFillCredentialProvider = {enabled = 1; };
+                        };
+                    };
+					E00000000000000000000001 = {
+						CreatedOnToolsVersion = 26.6;
+                        SystemCapabilities = {
+                            com.apple.iCloud = {enabled = 1; };
+                            com.apple.ApplicationGroups.iOS = {enabled = 1; };
+                            com.apple.AutoFillCredentialProvider = {enabled = 1; };
+                        };
+					};
+				};
+			};
+			buildConfigurationList = F00000000000000000000001 /* Build configuration list for PBXProject "Sifra" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = C00000000000000000000001;
+			productRefGroup = C00000000000000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				E00000000000000000000050,
+				E00000000000000000000041,
+				E00000000000000000000001 /* Sifra */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXTargetDependency section */
+		E00000000000000000000042 = {isa = PBXTargetDependency; target = E00000000000000000000041; };
+/* End PBXTargetDependency section */
+
+/* Begin PBXResourcesBuildPhase section */
+		D0000000000000000000004B /* AutoFill Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A0000000000000000000004A /* Assets.xcassets in AutoFill Resources */,
+				A00000000000000000000213 /* plex-mono in AutoFill Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D00000000000000000000003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A0000000000000000000000C /* Assets.xcassets in Resources */,
+				A00000000000000000000211 /* plex-mono in Resources */,
+				A00000000000000000000161 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D00000000000000000000053 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A0000000000000000000010C /* Assets.xcassets in Resources */,
+				A00000000000000000000212 /* plex-mono in Resources */,
+				A00000000000000000000162 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		D00000000000000000000004 /* Build Rust vault core */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build Rust vault core";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -euo pipefail\nexport PATH=\"$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"\nif [ \"${PLATFORM_NAME:-iphonesimulator}\" = \"iphonesimulator\" ]; then\n  TARGET=\"aarch64-apple-ios-sim\"\nelse\n  TARGET=\"aarch64-apple-ios\"\nfi\nmkdir -p \"$SRCROOT/build\"\nset --\nif [ \"${SIFRA_XWING:-YES}\" = NO ]; then\n  set -- --no-default-features\nfi\ncargo build --locked --release --target \"$TARGET\" --manifest-path \"$SRCROOT/SifraCore/Cargo.toml\" \"$@\"\ncp \"$SRCROOT/SifraCore/target/$TARGET/release/libsifra_core.a\" \"$SRCROOT/build/libsifra_core.a\"\n";
+		};
+		D00000000000000000000054 = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build Rust vault core";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -euo pipefail\nexport PATH=\"$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"\nif [ \"${PLATFORM_NAME:-iphonesimulator}\" = \"iphonesimulator\" ]; then\n  TARGET=\"aarch64-apple-ios-sim\"\nelse\n  TARGET=\"aarch64-apple-ios\"\nfi\nmkdir -p \"$SRCROOT/build\"\nset --\nif [ \"${SIFRA_XWING:-YES}\" = NO ]; then\n  set -- --no-default-features\nfi\ncargo build --locked --release --target \"$TARGET\" --manifest-path \"$SRCROOT/SifraCore/Cargo.toml\" \"$@\"\ncp \"$SRCROOT/SifraCore/target/$TARGET/release/libsifra_core.a\" \"$SRCROOT/build/libsifra_core.a\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		D00000000000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A00000000000000000000041,
+				A00000000000000000000001 /* SifraApp.swift in Sources */,
+				A00000000000000000000002 /* SifraTheme.swift in Sources */,
+				A00000000000000000000003 /* Models.swift in Sources */,
+				A00000000000000000000004 /* SifraCore.swift in Sources */,
+				A00000000000000000000005 /* VaultStore.swift in Sources */,
+				A00000000000000000000006 /* OnboardingView.swift in Sources */,
+				A00000000000000000000007 /* UnlockView.swift in Sources */,
+				A00000000000000000000008 /* VaultHomeView.swift in Sources */,
+				A00000000000000000000009 /* EntryDetailView.swift in Sources */,
+				A00000000000000000000040 /* OneTimeCode.swift in Sources */,
+				A0000000000000000000000A /* EntryEditView.swift in Sources */,
+				A0000000000000000000000B /* SettingsView.swift in Sources */,
+				A0000000000000000000000D /* CloudSyncService.swift in Sources */,
+                A00000000000000000000171,
+				A0000000000000000000000E /* BiometricVaultAccess.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D00000000000000000000041 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000042, A00000000000000000000043, A00000000000000000000044, A00000000000000000000045, A00000000000000000000046, A00000000000000000000048, A00000000000000000000049); runOnlyForDeploymentPostprocessing = 0; };
+		D00000000000000000000051 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A00000000000000000000141,
+				A00000000000000000000101 /* SifraApp.swift in Sources */,
+				A00000000000000000000102 /* SifraTheme.swift in Sources */,
+				A00000000000000000000103 /* Models.swift in Sources */,
+				A00000000000000000000104 /* SifraCore.swift in Sources */,
+				A00000000000000000000105 /* VaultStore.swift in Sources */,
+				A00000000000000000000106 /* OnboardingView.swift in Sources */,
+				A00000000000000000000107 /* UnlockView.swift in Sources */,
+				A00000000000000000000108 /* VaultHomeView.swift in Sources */,
+				A00000000000000000000109 /* EntryDetailView.swift in Sources */,
+				A00000000000000000000140 /* OneTimeCode.swift in Sources */,
+				A0000000000000000000010A /* EntryEditView.swift in Sources */,
+				A0000000000000000000010B /* SettingsView.swift in Sources */,
+				A0000000000000000000010D /* CloudSyncService.swift in Sources */,
+                A00000000000000000000172,
+				A0000000000000000000010E /* BiometricVaultAccess.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		F00000000000000000000003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		F00000000000000000000004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		F00000000000000000000005 /* Debug */ = {isa = XCBuildConfiguration; baseConfigurationReference = B00000000000000000000050; buildSettings = {CODE_SIGN_ENTITLEMENTS = Sifra/Sifra.entitlements; }; name = Debug; };
+		F00000000000000000000006 /* Release */ = {isa = XCBuildConfiguration; baseConfigurationReference = B00000000000000000000050; buildSettings = {CODE_SIGN_ENTITLEMENTS = Sifra/Sifra.entitlements; }; name = Release; };
+		F00000000000000000000042 = {isa = XCBuildConfiguration; baseConfigurationReference = B00000000000000000000050; buildSettings = {
+        APPLICATION_EXTENSION_API_ONLY = YES;
+        ASSETCATALOG_COMPILER_APPICON_NAME = "";
+        CODE_SIGN_ENTITLEMENTS = SifraAutoFill/SifraAutoFill.entitlements;
+        CODE_SIGN_STYLE = Automatic;
+        DEVELOPMENT_TEAM = 7F92R7ZYDZ;
+        GENERATE_INFOPLIST_FILE = NO;
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
+        INFOPLIST_FILE = SifraAutoFill/Info.plist;
+        HEADER_SEARCH_PATHS = "$(SRCROOT)/SifraCore/include";
+        IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+        LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../../Frameworks";
+        OTHER_LDFLAGS = ("$(inherited)", "$(SRCROOT)/build/libsifra_core.a", "-lc++");
+        PRODUCT_BUNDLE_IDENTIFIER = com.sifra.vault.autofill;
+        PRODUCT_NAME = SifraAutoFill;
+        SKIP_INSTALL = YES;
+        SWIFT_OBJC_BRIDGING_HEADER = "Sifra/Sifra-Bridging-Header.h";
+        SWIFT_VERSION = 5.0;
+        TARGETED_DEVICE_FAMILY = "1,2";
+    }; name = Debug; };
+		F00000000000000000000043 = {isa = XCBuildConfiguration; baseConfigurationReference = B00000000000000000000050; buildSettings = {
+        APPLICATION_EXTENSION_API_ONLY = YES;
+        ASSETCATALOG_COMPILER_APPICON_NAME = "";
+        CODE_SIGN_ENTITLEMENTS = SifraAutoFill/SifraAutoFill.entitlements;
+        CODE_SIGN_STYLE = Automatic;
+        DEVELOPMENT_TEAM = 7F92R7ZYDZ;
+        GENERATE_INFOPLIST_FILE = NO;
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
+        INFOPLIST_FILE = SifraAutoFill/Info.plist;
+        HEADER_SEARCH_PATHS = "$(SRCROOT)/SifraCore/include";
+        IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+        LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../../Frameworks";
+        OTHER_LDFLAGS = ("$(inherited)", "$(SRCROOT)/build/libsifra_core.a", "-lc++");
+        PRODUCT_BUNDLE_IDENTIFIER = com.sifra.vault.autofill;
+        PRODUCT_NAME = SifraAutoFill;
+        SKIP_INSTALL = YES;
+        SWIFT_OBJC_BRIDGING_HEADER = "Sifra/Sifra-Bridging-Header.h";
+        SWIFT_VERSION = 5.0;
+        TARGETED_DEVICE_FAMILY = "1,2";
+    }; name = Release; };
+		F00000000000000000000055 = {isa = XCBuildConfiguration; baseConfigurationReference = B00000000000000000000050; buildSettings = {}; name = Debug; };
+		F00000000000000000000056 = {isa = XCBuildConfiguration; baseConfigurationReference = B00000000000000000000050; buildSettings = {}; name = Release; };
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		F00000000000000000000001 /* Build configuration list for PBXProject "Sifra" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F00000000000000000000003 /* Debug */,
+				F00000000000000000000004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F00000000000000000000002 /* Build configuration list for PBXNativeTarget "Sifra" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F00000000000000000000005 /* Debug */,
+				F00000000000000000000006 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F00000000000000000000041 = {isa = XCConfigurationList; buildConfigurations = (F00000000000000000000042, F00000000000000000000043); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		F00000000000000000000050 = {isa = XCConfigurationList; buildConfigurations = (F00000000000000000000055, F00000000000000000000056); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+	};
+	rootObject = E00000000000000000000002 /* Project object */;
+}

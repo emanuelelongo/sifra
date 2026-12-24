@@ -1,0 +1,51 @@
+{
+  "manifest_version": 3,
+  "name": "Sifra Firefox Extension",
+  "description": "Fill and save logins with your Sifra Desktop vault.",
+  "version": "0.1.0",
+  "permissions": [
+    "activeTab",
+    "alarms",
+    "scripting",
+    "nativeMessaging",
+    "storage"
+  ],
+  "host_permissions": ["https://*/*"],
+  "icons": {
+    "16": "icons/sifra-16.png",
+    "32": "icons/sifra-32.png",
+    "48": "icons/sifra-48.png",
+    "128": "icons/sifra-128.png"
+  },
+  "background": {
+    "scripts": [
+      "worker.js"
+    ],
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Sifra Firefox Extension",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/sifra-toolbar-16.png",
+      "32": "icons/sifra-toolbar-32.png"
+    }
+  },
+  "commands": {
+    "_execute_action": {}
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'; base-uri 'none';"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "sifra-browser@sifra",
+      "strict_min_version": "153.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      }
+    }
+  }
+}

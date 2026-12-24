@@ -1,0 +1,192 @@
+version: '3'
+
+vars:
+  SIMULATOR: iPhone 17 Pro
+  SHOT: app/ios/build/simulator.png
+  IOS_SIGNED_DERIVED_DATA: build/SignedDerivedData
+  IOS_SIGNED_APP: '{{.IOS_SIGNED_DERIVED_DATA}}/Build/Products/Debug-iphoneos/Sifra.app'
+
+tasks:
+  default:
+    cmds:
+      - task --list
+
+  test-site:local:
+    desc: Run the Sifra login test site on https://localhost:8443
+    dir: '{{.ROOT_DIR}}/tools/sifra-login-test'
+    cmds:
+      - sh local.sh
+
+  desktop:build:
+    desc: Build the desktop app
+    dir: '{{.ROOT_DIR}}/app'
+    cmds:
+      - cargo build --locked
+
+  install:linux:
+    desc: Build and install Sifra for the current Linux user
+    platforms: [linux]
+    dir: '{{.ROOT_DIR}}/app'
+    cmds:
+      - cargo build --locked --release
+      - |
+        set -eu
+        data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
+        icons="$data_dir/icons/hicolor"
+        install -Dm755 "${CARGO_TARGET_DIR:-target}/release/sifra" "$HOME/.local/bin/sifra"
+        install -Dm644 assets/SifraMacIcon-256.png "$icons/256x256/apps/sifra-app.png"
+        install -Dm644 assets/sifra.desktop "$data_dir/applications/sifra.desktop"
+        if command -v gtk-update-icon-cache >/dev/null; then
+          gtk-update-icon-cache -f -t "$icons" || true
+        fi
+
+  android:build:
+    desc: Build the local Android APK for ARM64 devices
+    dir: '{{.ROOT_DIR}}'
+    cmds:
+      - app/android/build.sh
+
+  android:bundle:
+    desc: Build an Android App Bundle and sign it when an upload key is configured
+    dir: '{{.ROOT_DIR}}'
+    cmds:
+      - app/android/build.sh --bundle
+
+  android:device:install:
+    desc: Build and install Sifra on an Android device connected through ADB
+    dir: '{{.ROOT_DIR}}'
+    cmds:
+      - app/android/build.sh --install
+
+  desktop:run:
+    desc: Run the desktop app (pass app arguments after --)
+    dir: '{{.ROOT_DIR}}/app'
+    cmds:
+      - cargo run --locked -- {{.CLI_ARGS}}
+
+  desktop:test:
+    desc: Run the desktop tests
+    dir: '{{.ROOT_DIR}}/app'
+    cmds:
+      - cargo test --locked
+
+  browser:chrome:
+    desc: Package the Sifra Chrome Extension for Chrome and Brave
+    dir: '{{.ROOT_DIR}}'
+    cmds:
+      - app/chrome/build.sh
+
+  browser:firefox:
+    desc: Package the Sifra Firefox Extension
+    dir: '{{.ROOT_DIR}}'
+    cmds:
+      - app/firefox/build.sh
+
+  package:macos:
+    desc: Package Sifra for macOS with signing for Keychain unlock
+    dir: '{{.ROOT_DIR}}'
+    dotenv: ['.env']
+    preconditions:
+      - sh: 'test -n "${SIFRA_MAC_SIGN_IDENTITY:-}" && test -f "${SIFRA_MAC_PROVISION_PROFILE:-}"'
+        msg: Set SIFRA_MAC_SIGN_IDENTITY and SIFRA_MAC_PROVISION_PROFILE to a matching signing identity and macOS profile for com.sifra.desktop.
+    cmds:
+      - app/package-macos.sh
+
+  ios:test:
+    desc: Run the Rust vault core tests on the host
+    dir: '{{.ROOT_DIR}}/app/ios/SifraCore'
+    cmds:
+      - cargo test --locked
+
+  test:
+    desc: Run the desktop and iOS vault core tests
+    cmds:
+      - task: desktop:test
+      - task: ios:test
+
+  ios:sim:build:
+    desc: Build the app for the iOS simulator
+    dir: '{{.ROOT_DIR}}/app/ios'
+    cmds:
+      - >-
+        xcodebuild -project Sifra.xcodeproj -scheme Sifra -configuration Debug
+        -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData
+        CODE_SIGNING_ALLOWED=NO build
+
+  ios:sim:run:
+    desc: Build, install and launch the app in the simulator
+    dir: '{{.ROOT_DIR}}/app/ios'
+    env:
+      SIFRA_SIMULATOR: '{{.SIMULATOR}}'
+    cmds:
+      - task: ios:sim:build
+      - xcrun simctl bootstatus "$SIFRA_SIMULATOR" -b
+      - xcrun simctl install "$SIFRA_SIMULATOR" build/DerivedData/Build/Products/Debug-iphonesimulator/Sifra.app
+      - xcrun simctl launch --terminate-running-process "$SIFRA_SIMULATOR" com.sifra.vault
+      - open -a Simulator
+
+  ios:sim:screenshot:
+    desc: Capture the running simulator with its phone frame
+    env:
+      SIFRA_SIMULATOR: '{{.SIMULATOR}}'
+      SIFRA_SCREENSHOT: '{{.SHOT}}'
+    cmds:
+      - swift app/ios/tools/simulator-screenshot.swift "$(xcrun simctl getenv "$SIFRA_SIMULATOR" SIMULATOR_DEVICE_NAME)" "$SIFRA_SCREENSHOT"
+
+  ios:device:build:
+    desc: Build for a physical iPhone without signing
+    dir: '{{.ROOT_DIR}}/app/ios'
+    cmds:
+      - >-
+        xcodebuild -project Sifra.xcodeproj -scheme Sifra -configuration Debug
+        -destination 'generic/platform=iOS' -derivedDataPath build/DerivedData
+        CODE_SIGNING_ALLOWED=NO build
+
+  ios:device:signed-build:
+    desc: Build and sign Sifra with Password AutoFill for a paired iPhone (DEVICE is its name)
+    dir: '{{.ROOT_DIR}}/app/ios'
+    requires:
+      vars: [DEVICE]
+    env:
+      SIFRA_DEVICE: '{{.DEVICE}}'
+      SIFRA_SIGNED_APP: '{{.IOS_SIGNED_APP}}'
+    cmds:
+      - >-
+        xcodebuild -quiet -project Sifra.xcodeproj -scheme Sifra-AutoFill -configuration Debug
+        -destination "platform=iOS,name=$SIFRA_DEVICE" -derivedDataPath '{{.IOS_SIGNED_DERIVED_DATA}}'
+        -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
+      - |
+        if [ ! -d "$SIFRA_SIGNED_APP/PlugIns/SifraAutoFill.appex" ]; then
+          echo "The signed Sifra build is missing the AutoFill extension." >&2
+          exit 1
+        fi
+        codesign --verify --deep --strict "$SIFRA_SIGNED_APP"
+
+  ios:autofill:build:
+    desc: Build Sifra and its AutoFill extension for iPhone without signing
+    dir: '{{.ROOT_DIR}}/app/ios'
+    cmds:
+      - >-
+        xcodebuild -project Sifra.xcodeproj -scheme Sifra-AutoFill -configuration Debug
+        -destination 'generic/platform=iOS' -derivedDataPath build/AutoFillDerivedData
+        CODE_SIGNING_ALLOWED=NO build
+
+  ios:device:install:
+    desc: Build, sign and install on a paired iPhone (DEVICE is its name)
+    dir: '{{.ROOT_DIR}}/app/ios'
+    requires:
+      vars: [DEVICE]
+    env:
+      SIFRA_DEVICE: '{{.DEVICE}}'
+      SIFRA_SIGNED_APP: '{{.IOS_SIGNED_APP}}'
+    cmds:
+      - task: ios:device:signed-build
+      - >-
+        xcrun devicectl device install app --device "$SIFRA_DEVICE"
+        "$SIFRA_SIGNED_APP"
+
+  ios:xcode:
+    desc: Open Xcode to configure signing and run on a physical iPhone
+    dir: '{{.ROOT_DIR}}/app/ios'
+    cmds:
+      - open Sifra.xcodeproj

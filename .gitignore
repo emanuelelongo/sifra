@@ -1,0 +1,39 @@
+# Rust build output
+app/target/
+app/ios/SifraCore/target/
+
+# Xcode build output and per-user state
+app/ios/build/
+xcuserdata/
+*.xcuserstate
+
+# macOS metadata
+.DS_Store
+
+# Local vault files and cloud credentials
+*.vault
+credentials.json
+providers.json
+*-oauth-desktop.json
+
+# Local investigation and build session artifacts
+/attachments/
+/build-activity.log
+/capture/
+/checks/
+/craft.json
+/feed.json
+/inbox/
+/investigation.cany/
+/pinned/
+/reference/
+/result.json
+/usage.json
+/.env
+/.signing/
+/app/build/
+/app/shots/
+/app/ios/shots/
+
+# Android build output
+/app/android/build/

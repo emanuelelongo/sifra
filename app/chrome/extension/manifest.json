@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "Sifra Chrome Extension",
+  "description": "Fill and save logins with your Sifra Desktop vault.",
+  "version": "0.1.0",
+  "minimum_chrome_version": "120",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvyAcCvFI8Zgugz6kstRZ6uaofaz1Z7+0JY1Zy6bzNRDuf3Tmue9JeqcmGKEB5eT4aC3pPvwUPPh6Z/5Y2YdVpsPrsPSyDGBGnSek2U+1Xk0qTGXItbqWFiaf1+cB82Ug0mlYkX9vrGsSgCn6tF++pYkEAPm6zqOk0wt+S6dVVVMj1jqoMpEwvTogy3u34iGH1ZHC3EkREr482mHi93CmrQSXSfSChGoVYANzQoTeVFj5AwNBxEuvjrYqVMM7jERZUZf9cvEGxIstMSNgZMdd2GXTXI0ZMFyY7Dz89z+iM9C9SBy7LRMtxSS0nWqze3EqAGyDr6wf94PNT3PpIbwH8QIDAQAB",
+  "permissions": [
+    "activeTab",
+    "alarms",
+    "scripting",
+    "nativeMessaging",
+    "storage"
+  ],
+  "host_permissions": ["https://*/*"],
+  "icons": {
+    "16": "icons/sifra-16.png",
+    "32": "icons/sifra-32.png",
+    "48": "icons/sifra-48.png",
+    "128": "icons/sifra-128.png"
+  },
+  "background": {
+    "service_worker": "worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Sifra Chrome Extension",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/sifra-toolbar-16.png",
+      "32": "icons/sifra-toolbar-32.png"
+    }
+  },
+  "commands": {
+    "_execute_action": {}
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'; base-uri 'none';"
+  }
+}

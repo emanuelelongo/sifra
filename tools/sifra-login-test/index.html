@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Login Test</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/webauthn.js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>Login Test</h1>
+    <p>Use disposable credentials. Test accounts and passkeys reset when the server restarts.</p>
+    <nav aria-label="Test scenarios">
+      <a href="/">Password</a>
+      <a href="/?flow=split">Two-step login</a>
+      <a href="/?flow=otp">Password + OTP</a>
+      <a href="/?flow=google">Google-like fields</a>
+      <a href="/?flow=passkey">Passkeys</a>
+    </nav>
+
+    <details>
+      <summary>Demo credentials</summary>
+      <dl class="credentials">
+        <dt>Email</dt>
+        <dd><code id="demo-email">demo@example.test</code><button type="button" data-copy="demo-email" aria-label="Copy email">Copy</button></dd>
+        <dt>Password</dt>
+        <dd><code id="demo-password">sifra-test-password</code><button type="button" data-copy="demo-password" aria-label="Copy password">Copy</button></dd>
+        <dt>OTP secret</dt>
+        <dd><code id="demo-otp">GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ</code><button type="button" data-copy="demo-otp" aria-label="Copy OTP secret">Copy</button></dd>
+      </dl>
+      <p>Use SHA-1, six digits and a 30-second period.</p>
+      <p id="copy-status" role="status" aria-live="polite"></p>
+    </details>
+
+    <section id="identifier" hidden>
+      <h2>Sign in</h2>
+      <form id="identifier-form">
+        <label for="email">Email or phone</label>
+        <input id="email" name="username" autocomplete="username" required>
+        <button>Next</button>
+      </form>
+    </section>
+
+    <section id="google-identifier" hidden>
+      <h2>Sign in</h2>
+      <p>This field reproduces Google's form-less layout on the test origin.</p>
+      <label for="identifierId">Email or phone</label>
+      <input id="identifierId" name="identifier" autocomplete="username webauthn">
+      <button id="google-next" type="button">Next</button>
+    </section>
+
+    <section id="password" hidden>
+      <h2>Sign in with a password</h2>
+      <form id="password-form">
+        <label for="username">Email or username</label>
+        <input id="username" name="username" autocomplete="username" required>
+        <label for="password-input">Password</label>
+        <input id="password-input" name="password" type="password" autocomplete="current-password" maxlength="256" required>
+        <div class="actions">
+          <button>Sign in</button>
+          <button id="create-account" type="submit" value="create" hidden>Create test account</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="otp" hidden>
+      <h2>Enter your verification code</h2>
+      <form id="otp-form">
+        <label for="otp-input">One-time code</label>
+        <input id="otp-input" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
+        <button>Verify code</button>
+      </form>
+    </section>
+
+    <section id="google-otp" hidden>
+      <h2>Enter your verification code</h2>
+      <p>This field reproduces Google's form-less OTP layout on the test origin.</p>
+      <label for="totpPin">One-time code</label>
+      <input id="totpPin" name="totpPin" type="tel" inputmode="numeric" autocomplete="off" maxlength="6">
+      <button id="google-verify" type="button">Verify code</button>
+    </section>
+
+    <section id="passkey" hidden>
+      <h2>Sign in with a passkey</h2>
+      <form id="passkey-form">
+        <label for="passkey-user">Test account email or username</label>
+        <input id="passkey-user" name="username" autocomplete="username" required>
+        <button>Use passkey</button>
+      </form>
+      <p>To register a passkey, first sign in or create a test account below.</p>
+    </section>
+
+    <section id="account" hidden>
+      <h2>Signed in</h2>
+      <div class="actions">
+        <button id="register" type="button" hidden>Register passkey</button>
+        <button id="logout" type="button">Sign out</button>
+      </div>
+    </section>
+
+    <p id="status" role="status" aria-live="polite"></p>
+    <button id="reset" type="button">Reset test data</button>
+  </main>
+</body>
+</html>
