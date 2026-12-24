@@ -16,9 +16,13 @@ if [ "$(uname -s)" != Darwin ]; then
   exit 1
 fi
 cargo build --release --locked
+target_dir=${CARGO_TARGET_DIR:-target}
+if [ -n "${CARGO_BUILD_TARGET:-}" ]; then
+  target_dir="$target_dir/$CARGO_BUILD_TARGET"
+fi
 app=build/macos/Sifra.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp target/release/sifra "$app/Contents/MacOS/sifra"
+cp "$target_dir/release/sifra" "$app/Contents/MacOS/sifra"
 cp macos-info.plist "$app/Contents/Info.plist"
 cp -R assets/plex-mono "$app/Contents/Resources/"
 
