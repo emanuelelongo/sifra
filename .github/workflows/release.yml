@@ -49,15 +49,15 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           if [[ "$PLATFORM" = macos-arm64 ]]; then
-            export CARGO_BUILD_TARGET=aarch64-apple-darwin
-            rustup target add "$CARGO_BUILD_TARGET"
-          fi
-          app/package-macos.sh
-          if [[ "$PLATFORM" = macos-arm64 ]]; then
-            test "$(lipo -archs app/build/macos/Sifra.app/Contents/MacOS/sifra)" = arm64
+            target=aarch64-apple-darwin
+            architecture=arm64
           else
-            test "$(lipo -archs app/build/macos/Sifra.app/Contents/MacOS/sifra)" = x86_64
+            target=x86_64-apple-darwin
+            architecture=x86_64
           fi
+          rustup target add "$target"
+          CARGO_BUILD_TARGET="$target" app/package-macos.sh
+          test "$(lipo -archs app/build/macos/Sifra.app/Contents/MacOS/sifra)" = "$architecture"
           mkdir -p dist "package/Sifra-$PLATFORM/Licenses"
           cp LICENSE "package/Sifra-$PLATFORM/"
           cp app/assets/Inter-LICENSE.txt "package/Sifra-$PLATFORM/Licenses/"
@@ -120,7 +120,8 @@ jobs:
             fi
             xcodebuild -project app/ios/Sifra.xcodeproj -scheme "$scheme" \
               -configuration Release -destination "$destination" \
-              -derivedDataPath "app/ios/build/release-$variant" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+              -derivedDataPath "app/ios/build/release-$variant" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
+              RUSTUP_TOOLCHAIN="$RUSTUP_TOOLCHAIN" build
             bundle="app/ios/build/release-$variant/Build/Products/Release-$sdk/Sifra.app"
             test "$(lipo -archs "$bundle/Sifra")" = arm64
             if [[ "$variant" = device ]]; then
