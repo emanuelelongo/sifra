@@ -46,7 +46,13 @@ Previously saved copies still use the key that originally protected them. Keep t
 
 Open **Password Audit** to find weak or reused passwords and open the affected entries. For breach checks, enable **Check compromised passwords** in the vault’s security settings. Sifra sends the first five hexadecimal characters of each password’s SHA‑1 hash to Have I Been Pwned and checks returned matches on the device. Change an affected password at the service, then save the replacement in Sifra. [Privacy policy]({{ '/privacy/' | relative_url }})
 
-<figure class="phone">
-  <img src="{{ '/screenshots/ios-password-audit.png' | relative_url }}" alt="Sifra Password Audit showing compromised, weak and reused sample passwords" loading="lazy">
-  <figcaption>Open a finding to see the affected entries.</figcaption>
-</figure>
+<div class="guide-compare">
+  <figure class="phone">
+    <img src="{{ '/screenshots/ios-password-audit.png' | relative_url }}" alt="Sifra Password Audit showing compromised, weak and reused sample passwords" width="482" height="990" loading="lazy">
+    <figcaption>Tap an entry in the audit to review its fields.</figcaption>
+  </figure>
+  <figure class="phone">
+    <img src="{{ '/screenshots/guide-audit-detail.webp' | relative_url }}" alt="A sample entry opened from Password Audit with its password field marked" width="482" height="990" loading="lazy">
+    <figcaption>Sifra marks the affected password field in the entry.</figcaption>
+  </figure>
+</div>

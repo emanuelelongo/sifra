@@ -56,7 +56,13 @@ Notes#:
 
 Password and secret values are visible in this editor. An existing passkey can appear on a `Passkey^` line. To create a usable passkey, start registration on the website or app and save it through Sifra. See [Passkeys]({{ '/guide/sign-in/' | relative_url }}#passkeys).
 
-<figure class="phone">
-  <img src="{{ '/screenshots/guide-nerd.webp' | relative_url }}" alt="Nerd mode editing a sample entry with typed fields and an on-screen syntax guide" loading="lazy">
-  <figcaption>Nerd mode shows field syntax and sample values below the editor.</figcaption>
-</figure>
+<div class="guide-compare">
+  <figure class="phone">
+    <img src="{{ '/screenshots/guide-normal-editor.webp' | relative_url }}" alt="The standard entry editor showing the title, tags, and form fields for Lumen Cloud" width="482" height="990" loading="lazy">
+    <figcaption>The standard editor organizes fields into a form.</figcaption>
+  </figure>
+  <figure class="phone">
+    <img src="{{ '/screenshots/guide-nerd.webp' | relative_url }}" alt="Nerd mode with the same Lumen Cloud entry shown as text and a guide to field suffixes" width="482" height="990" loading="lazy">
+    <figcaption>Use the code icon to switch to Nerd mode, where you can edit the same entry as text.</figcaption>
+  </figure>
+</div>
