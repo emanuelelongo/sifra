@@ -9,6 +9,8 @@ let unlockMethod;
 let pendingFill;
 let searchTimer;
 let searchSequence = 0;
+let passkeySearchTimer;
+let passkeySearchSequence = 0;
 
 async function request(type, data = {}) {
   const response = await extensionApi.runtime.sendMessage({ ...data, type });
@@ -53,7 +55,7 @@ function showConnection({ state, unlockMethod: method }) {
   const [title, info, label] = sections[state];
   element("connection-title").textContent = title;
   element("connection-info").textContent = state === "locked" && method
-    ? passkeyPreview ? "Unlock to use your passkey." : autoPreview ? "Unlock to review the login before saving." : info
+    ? passkeyPreview ? (passkeyPreview.registration ? "Unlock to save a passkey." : "Unlock to use your passkey.") : autoPreview ? "Unlock to review the login before saving." : info
     : info;
   element("unlock").textContent = label;
   element("unlock").hidden = !label;
@@ -63,7 +65,7 @@ function showConnection({ state, unlockMethod: method }) {
 }
 
 function showPanel(panel) {
-  for (const id of ["connection", "site", "save", "settings", "auto-save", "global-search", "passkey"]) element(id).hidden = id !== panel;
+  for (const id of ["connection", "site", "save", "settings", "auto-save", "global-search", "passkey", "passkey-entries"]) element(id).hidden = id !== panel;
 }
 
 async function refresh() {
@@ -80,8 +82,17 @@ async function refresh() {
   element("brand-icon").src = appearance === "amber" ? "icons/sifra-amber-128.png" : "icons/sifra-128.png";
   if (passkeyPreview) {
     if (desktop.state === "ready" && passkeyPreview.choices) {
-      element("passkey-origin").textContent = passkeyPreview.origin;
-      element("passkey-choice").replaceChildren(...passkeyPreview.choices.map((label, index) => new Option(label, String(index))));
+      const { registration, origin, userName } = passkeyPreview;
+      const title = registration ? "Save passkey" : "Use passkey";
+      element("passkey-title").textContent = title;
+      element("passkey-submit").textContent = registration ? "Create entry" : title;
+      element("passkey-origin").textContent = origin;
+      element("passkey-account").textContent = userName ?? "";
+      element("passkey-account").hidden = !registration;
+      element("passkey-choice-label").textContent = registration ? "Vault" : "Entry";
+      element("passkey-existing-option").hidden = !registration;
+      element("passkey-choice").replaceChildren(...passkeyPreview.choices.map((choice, index) =>
+        new Option(registration ? choice.vaultName : choice, String(index))));
       showPanel("passkey");
     } else if (desktop.state !== "ready") {
       showConnection(desktop);
@@ -333,16 +344,82 @@ element("open-settings").addEventListener("click", () => action(async () => {
   showPanel("settings");
 }));
 element("close-settings").addEventListener("click", () => action(refresh));
-element("passkey").addEventListener("submit", event => {
-  event.preventDefault();
-  void action(async () => {
-    const choice = Number(element("passkey-choice").value);
+function approvePasskey(choice) {
+  return action(async () => {
     if (!await request("passkey-approve", { tabId: activeTab, id: passkeyPreview.id, choice })) {
-      throw "Start passkey sign-in again.";
+      throw "Start the passkey request again.";
     }
     window.close();
   });
+}
+
+async function showPasskeyEntries(sequence) {
+  const list = element("passkey-entry-results");
+  const info = element("passkey-entry-info");
+  const more = element("passkey-entry-more");
+  more.disabled = true;
+  const current = () => sequence === passkeySearchSequence && !element("passkey-entries").hidden;
+  try {
+    const result = await request("passkey-entries", {
+      tabId: activeTab, id: passkeyPreview.id, offset: list.children.length,
+      vault: element("passkey-entry-vault").value, query: element("passkey-entry-search").value.trim(),
+    });
+    if (!current()) return;
+    if (!result) throw "Start passkey registration again.";
+    for (const { index, title: name, vaultName } of result.entries) {
+      const row = document.createElement("li");
+      const button = document.createElement("button");
+      button.className = "login secondary";
+      button.type = "button";
+      const title = document.createElement("strong");
+      title.className = "ellipsis";
+      title.dir = "auto";
+      title.textContent = name || "Untitled entry";
+      const detail = document.createElement("span");
+      detail.className = "ellipsis muted";
+      detail.textContent = vaultName;
+      button.append(title, detail);
+      button.addEventListener("click", () => void approvePasskey(index));
+      row.append(button);
+      list.append(row);
+    }
+    more.hidden = !result.more;
+    info.textContent = list.children.length ? "" : "No matching entries.";
+  } catch (error) {
+    if (current()) info.textContent = typeof error === "string" ? error : "Sifra could not search your vaults.";
+  } finally {
+    if (current()) more.disabled = false;
+  }
+}
+
+function resetPasskeyEntries(delay) {
+  const sequence = ++passkeySearchSequence;
+  clearTimeout(passkeySearchTimer);
+  element("passkey-entry-results").replaceChildren();
+  element("passkey-entry-info").textContent = "";
+  element("passkey-entry-more").hidden = true;
+  passkeySearchTimer = setTimeout(() => void showPasskeyEntries(sequence), delay);
+}
+
+element("passkey").addEventListener("submit", event => {
+  event.preventDefault();
+  void approvePasskey(Number(element("passkey-choice").value));
 });
+element("passkey-open-entries").addEventListener("click", () => {
+  element("passkey-entry-vault").replaceChildren(new Option("All vaults", ""),
+    ...passkeyPreview.choices.map(choice => new Option(choice.vaultName, choice.vault)));
+  element("passkey-entry-search").value = "";
+  showPanel("passkey-entries");
+  resetPasskeyEntries(0);
+  element("passkey-entry-search").focus();
+});
+element("passkey-back").addEventListener("click", () => {
+  showPanel("passkey");
+  element("passkey-open-entries").focus();
+});
+element("passkey-entry-vault").addEventListener("change", () => resetPasskeyEntries(0));
+element("passkey-entry-search").addEventListener("input", () => resetPasskeyEntries(150));
+element("passkey-entry-more").addEventListener("click", () => void showPasskeyEntries(passkeySearchSequence));
 element("passkey-dismiss").addEventListener("click", () => action(async () => {
   await request("passkey-dismiss", { tabId: activeTab, id: passkeyPreview.id });
   window.close();

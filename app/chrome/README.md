@@ -20,7 +20,7 @@ offer to open a saved HTTPS website when one is available.
 
 ## Sign in with a passkey on macOS
 
-In the Chrome or Brave extension settings, turn on **Offer to use passkeys**
+In the Chrome or Brave extension settings, turn on **Offer to save and use passkeys**
 and reload any open sign-in pages. Open the vault containing your passkey in
 Sifra Desktop. Start passkey sign-in on the website, choose the entry in the
 extension popup, and approve with macOS authentication. If the popup does not
@@ -32,10 +32,17 @@ and leaves the desktop window locked. Sign-in still requires macOS confirmation.
 Logins saved while the desktop is locked are written to the encrypted vault
 on this device and sync when the vault is next unlocked in Sifra Desktop.
 
-This supports sign-in requests for the exact HTTPS hostname after you interact
-with the page. Other requests use the browser's passkey picker. To create a
-new Sifra passkey, use Password AutoFill on iOS or Credential Manager on
-Android, then sync the vault to the desktop.
+## Save a passkey on macOS
+
+Start passkey registration on a website in Chrome or Brave. In the Sifra popup,
+select a vault and choose **Create entry**, or choose **Add to existing entry**
+to find an entry by name or vault. Approve with macOS authentication. If Sifra is locked, you
+can unlock the extension without opening the desktop window. The vault is
+updated locally and syncs when the desktop vault is unlocked.
+
+The extension handles standard ES256 registrations without attestation for the
+exact HTTPS hostname. Requests outside this scope open the browser's passkey
+picker.
 
 ## Automatic save prompts
 

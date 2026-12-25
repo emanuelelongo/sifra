@@ -58,7 +58,11 @@ function setup({ review, passkey, enabled = true, preferences = {}, registered =
         onMessage: { addListener: fn => { receive = fn; } },
         async sendNativeMessage(_, request) {
           calls.push(request);
-          if (request.type === "start-passkey") return { ok: true, data: passkey };
+          if (["start-passkey", "start-passkey-registration"].includes(request.type)) return { ok: true, data: passkey };
+          if (request.type === "approve-passkey") return { ok: true, data: { state: "pending" } };
+          if (request.type === "search-passkey-entries") return { ok: true, data: {
+            entries: [{ index: 111, title: "Example", vaultName: "Personal" }], more: false,
+          } };
           return { ok: true, data: request.type === "review-login" ? review : { state: "ready" } };
         },
       },
@@ -177,6 +181,27 @@ test("an unlocked desktop offers its matching passkey in the extension", async (
     id: result.data.id, origin, choices: passkey.choices,
   });
   assert.deepEqual(calls.map(({ type }) => type), ["start-passkey", "popup"]);
+});
+
+test("passkey registration and entry search stay bound to the active same-origin request", async () => {
+  const passkey = { state: "pending", id: "desktop-registration", choices: [{ vault: "personal", vaultName: "Personal" }] };
+  const { page, popup, calls } = setup({ preferences: { passkeysEnabled: true }, passkey });
+  const sender = { origin, documentId: "register-document", documentLifecycle: "active" };
+  const request = { rpId: "example.test", challenge: "test-challenge", excluded: [], userHandle: "dGVzdA", userName: "alex" };
+  assert.equal((await page("start-passkey-registration", request, { ...sender, frameId: 1 })).data, undefined);
+  assert.equal((await page("start-passkey-registration", { ...request, rpId: "another.test" }, sender)).data, undefined);
+  assert.equal(calls.length, 0);
+  const { data: { id } } = await page("start-passkey-registration", request, sender);
+  const preview = (await popup("passkey-preview")).data;
+  assert.equal(preview.registration, true);
+  assert.equal(preview.userName, "alex");
+  assert.equal((await page("passkey-status", { id }, { ...sender, documentId: "other-document" })).data.state, "cancelled");
+  const search = { id, vault: "personal", query: "example", offset: 100 };
+  assert.equal(await page("passkey-entries", search, sender), undefined);
+  assert.equal((await popup("passkey-entries", { ...search, vault: "other-vault" })).data, undefined);
+  assert.equal((await popup("passkey-entries", search)).data.entries[0].index, 111);
+  assert.equal((await popup("passkey-approve", { id, choice: 111 })).data, true);
+  assert.deepEqual(calls.map(({ type }) => type), ["start-passkey-registration", "popup", "search-passkey-entries", "approve-passkey"]);
 });
 
 test("automatic save waits for success, then previews and commits the exact reviewed update", async () => {

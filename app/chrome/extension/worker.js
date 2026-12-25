@@ -148,24 +148,38 @@ async function passkeyPage(message, sender) {
     if (result.state !== "pending") await clearPasskey(pending);
     return result;
   }
-  if (message.type !== "start-passkey" || !sender.tab.active) return;
-  const { rpId, challenge, allowed } = message;
+  const registration = message.type === "start-passkey-registration";
+  if ((!registration && message.type !== "start-passkey") || !sender.tab.active) return;
+  const { rpId, challenge } = message;
+  const credentials = registration ? message.excluded : message.allowed;
   if (rpId !== url.hostname || typeof challenge !== "string" || challenge.length > 1366
-      || !Array.isArray(allowed) || allowed.length > 64
-      || !allowed.every(id => typeof id === "string" && id.length <= 1364)) return;
+      || !Array.isArray(credentials) || credentials.length > 64
+      || !credentials.every(id => typeof id === "string" && id.length <= 1364)) return;
+  if (registration && (typeof message.userHandle !== "string" || message.userHandle.length > 86
+      || typeof message.userName !== "string" || message.userName.length > 256)) return;
   if (pendingPasskey) return;
-  const request = { type: message.type, origin: url.origin, rp_id: url.hostname, challenge, allowed };
-  const result = await native(request);
-  if (result.state !== "locked" && !(result.state === "pending" && result.choices?.length)) return;
+  const request = { type: message.type, origin: url.origin, rp_id: url.hostname, challenge,
+    ...(registration ? { excluded: credentials, user_handle: message.userHandle, user_name: message.userName }
+      : { allowed: credentials }) };
   const prompt = {
     id: crypto.randomUUID(), origin: url.origin, tabId: sender.tab.id, documentId: sender.documentId,
-    nativeId: result.id, choices: result.choices, request,
+    registration, userName: registration ? message.userName : undefined, starting: true, request,
   };
-  if (!await passkeyPageIsActive(prompt)) {
-    await cancelPasskey(prompt);
-    return;
-  }
   pendingPasskey = prompt;
+  try {
+    const result = await native(request);
+    prompt.nativeId = result.id;
+    prompt.choices = result.choices;
+    if (pendingPasskey !== prompt || !await passkeyPageIsActive(prompt)
+        || pendingPasskey !== prompt || (result.state !== "locked" && !(result.state === "pending" && result.choices?.length))) {
+      await cancelPasskey(prompt);
+      return;
+    }
+    prompt.starting = false;
+  } catch (error) {
+    await cancelPasskey(prompt);
+    throw error;
+  }
   await extensionApi.action.setBadgeText({ tabId: prompt.tabId, text: "!" }).catch(() => {});
   void openActionPopup(sender.tab).catch(() => {});
   return { state: "pending", id: prompt.id };
@@ -173,21 +187,23 @@ async function passkeyPage(message, sender) {
 
 async function passkeyPopup(message) {
   const pending = pendingPasskey;
-  if (!pending || message.tabId !== pending.tabId || !await passkeysEnabled()) return;
+  if (!pending || pending.starting || pending.unavailable || message.tabId !== pending.tabId || !await passkeysEnabled()) return;
   const tab = await extensionApi.tabs.get(pending.tabId);
   if (!tab.active || !tab.url || new URL(tab.url).origin !== pending.origin
       || !await passkeyPageIsActive(pending) || pending !== pendingPasskey) return;
   if (message.type === "passkey-preview") {
+    const preview = { id: pending.id, origin: pending.origin,
+      ...(pending.registration ? { registration: true, userName: pending.userName } : {}) };
     if (!pending.nativeId) {
       const desktop = await native({ type: "status" });
-      if (desktop.state === "locked") return { id: pending.id, origin: pending.origin, needsUnlock: true };
+      if (desktop.state === "locked") return { ...preview, needsUnlock: true };
       pending.resuming ??= native(pending.request).finally(() => { pending.resuming = undefined; });
       const result = await pending.resuming;
-      if (pendingPasskey !== pending) {
+      if (pendingPasskey !== pending || pending.unavailable) {
         if (result.id) await native({ type: "cancel-passkey", origin: pending.origin, id: result.id });
         return;
       }
-      if (result.state === "locked") return { id: pending.id, origin: pending.origin, needsUnlock: true };
+      if (result.state === "locked") return { ...preview, needsUnlock: true };
       if (result.state !== "pending" || !result.choices?.length) {
         pending.unavailable = true;
         return;
@@ -196,15 +212,33 @@ async function passkeyPopup(message) {
       pending.choices = result.choices;
       delete pending.request;
     }
-    return { id: pending.id, origin: pending.origin, choices: pending.choices };
+    return { ...preview, choices: pending.choices };
   }
-  if (message.id !== pending.id) throw "Start passkey sign-in again.";
+  if (message.id !== pending.id) throw "Start the passkey request again.";
   if (message.type === "passkey-dismiss") return cancelPasskey(pending);
-  if (!pending.nativeId || !Number.isInteger(message.choice) || !pending.choices?.[message.choice]) throw "Choose a passkey.";
-  const result = await native({
-    type: "approve-passkey", origin: pending.origin, id: pending.nativeId, choice: message.choice,
-  });
-  if (result.state !== "pending") throw "Unlock Sifra Desktop and start passkey sign-in again.";
+  if (pending.approving) throw "Finish the macOS confirmation first.";
+  if (message.type === "passkey-entries") {
+    const { vault, query, offset } = message;
+    if (!pending.registration || !pending.nativeId
+        || (vault !== "" && !pending.choices.some(choice => choice.vault === vault))
+        || typeof query !== "string" || query.length > 256
+        || !Number.isSafeInteger(offset) || offset < 0) return;
+    const result = await native({ type: "search-passkey-entries", origin: pending.origin, id: pending.nativeId, vault, query, offset });
+    if (pendingPasskey === pending) return result;
+    return;
+  }
+  if (!pending.nativeId || !Number.isSafeInteger(message.choice) || message.choice < 0
+      || (!pending.registration && !pending.choices?.[message.choice])) throw "Choose a passkey.";
+  pending.approving = true;
+  try {
+    const result = await native({
+      type: "approve-passkey", origin: pending.origin, id: pending.nativeId, choice: message.choice,
+    });
+    if (result.state !== "pending") throw "Unlock Sifra Desktop and start the passkey request again.";
+  } catch (error) {
+    pending.approving = false;
+    throw error;
+  }
   return true;
 }
 
@@ -505,7 +539,7 @@ async function operate(message) {
   if (message.type.startsWith("auto-save-")) return autoSavePopup(message);
   if (message.type === "passkey-settings") return passkeysEnabled();
   if (message.type === "passkey-configure") return configurePasskeys(message.enabled);
-  if (["passkey-preview", "passkey-approve", "passkey-dismiss"].includes(message.type)) return passkeyPopup(message);
+  if (["passkey-preview", "passkey-approve", "passkey-dismiss", "passkey-entries"].includes(message.type)) return passkeyPopup(message);
   if (message.type === "open") return native({ type: "open" });
   if (message.type === "unlock") {
     const password = message.password ?? null;
@@ -582,7 +616,7 @@ async function operate(message) {
 extensionApi.runtime.onMessage.addListener((message, sender, respond) => {
   if (typeof message?.type !== "string" || sender.id !== extensionApi.runtime.id) return;
   const fromPopup = sender.url === extensionApi.runtime.getURL("popup.html");
-  const passkey = ["start-passkey", "passkey-status", "cancel-passkey"].includes(message.type);
+  const passkey = ["start-passkey", "start-passkey-registration", "passkey-status", "cancel-passkey"].includes(message.type);
   if (!fromPopup && !passkey && !["auto-save-submission", "auto-save-watch", "auto-save-success"].includes(message.type)) return;
   (fromPopup ? operate(message) : passkey ? passkeyPage(message, sender) : autoSavePage(message, sender)).then(
     data => respond({ ok: true, data }),

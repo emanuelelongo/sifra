@@ -54,7 +54,7 @@
       <select id="vault-picker"></select>
     </div>
     <label class="setting"><input id="auto-save-enabled" type="checkbox"> Ask to save logins</label>
-    <label class="setting" id="passkey-setting" hidden><input id="passkeys-enabled" type="checkbox"> Offer to use passkeys</label>
+    <label class="setting" id="passkey-setting" hidden><input id="passkeys-enabled" type="checkbox"> Offer to save and use passkeys</label>
     <p class="muted">Reload any open sign-in pages after changing these options.</p>
     <details class="companion-links">
       <summary>Apps &amp; extensions</summary>
@@ -70,15 +70,31 @@
     <div class="actions"><button id="close-settings" class="secondary" type="button">Done</button></div>
   </section>
   <form id="passkey" hidden>
-    <h2>Use passkey</h2>
+    <h2 id="passkey-title">Use passkey</h2>
     <p id="passkey-origin" class="muted"></p>
-    <label for="passkey-choice">Entry</label>
+    <p id="passkey-account" class="muted" dir="auto" hidden></p>
+    <label id="passkey-choice-label" for="passkey-choice">Entry</label>
     <select id="passkey-choice" required></select>
     <div class="actions">
       <button id="passkey-dismiss" class="secondary" type="button">Cancel</button>
-      <button type="submit">Use passkey</button>
+      <button id="passkey-submit" type="submit">Use passkey</button>
+    </div>
+    <div id="passkey-existing-option" hidden>
+      <div class="passkey-or">OR</div>
+      <button id="passkey-open-entries" class="secondary" type="button">Add to existing entry</button>
     </div>
   </form>
+  <section id="passkey-entries" hidden>
+    <div class="section-heading">
+      <h2>Add to existing entry</h2>
+      <button id="passkey-back" class="secondary" type="button">Back</button>
+    </div>
+    <select id="passkey-entry-vault" aria-label="Filter entries by vault"></select>
+    <input id="passkey-entry-search" type="search" aria-label="Search entries" placeholder="Search entries" maxlength="256" autocomplete="off" spellcheck="false">
+    <p id="passkey-entry-info" class="muted" role="status"></p>
+    <ul id="passkey-entry-results" aria-label="Matching entries"></ul>
+    <button id="passkey-entry-more" class="secondary" type="button" hidden>Load more</button>
+  </section>
   <form id="auto-save" hidden>
     <h2 id="auto-save-title">Save login?</h2>
     <label for="auto-save-vault">Vault</label>

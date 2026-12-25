@@ -55,6 +55,23 @@ pub enum Request {
         allowed: Vec<String>,
     },
     #[cfg(target_os = "macos")]
+    StartPasskeyRegistration {
+        origin: String,
+        rp_id: String,
+        challenge: String,
+        excluded: Vec<String>,
+        user_name: String,
+        user_handle: String,
+    },
+    #[cfg(target_os = "macos")]
+    SearchPasskeyEntries {
+        origin: String,
+        id: String,
+        vault: String,
+        query: String,
+        offset: usize,
+    },
+    #[cfg(target_os = "macos")]
     ApprovePasskey {
         origin: String,
         id: String,

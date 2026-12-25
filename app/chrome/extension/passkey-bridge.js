@@ -5,7 +5,7 @@
   });
   window.addEventListener("message", async event => {
     if (event.source !== window || event.origin !== location.origin
-        || event.data?.type !== "sifra-get-passkey" || event.ports.length !== 1) return;
+        || !["sifra-get-passkey", "sifra-create-passkey"].includes(event.data?.type) || event.ports.length !== 1) return;
     const [port] = event.ports;
     if (busy || !isSecureContext || !navigator.userActivation.isActive || document.visibilityState !== "visible") {
       port.postMessage({ state: "unavailable" });
@@ -28,8 +28,11 @@
       return reply?.ok ? reply.data : null;
     }
     try {
-      const { rpId, challenge, allowed } = event.data;
-      let result = await send({ type: "start-passkey", rpId, challenge, allowed });
+      const { type, rpId, challenge, allowed, excluded, userHandle, userName } = event.data;
+      const request = type === "sifra-create-passkey"
+        ? { type: "start-passkey-registration", rpId, challenge, excluded, userHandle, userName }
+        : { type: "start-passkey", rpId, challenge, allowed };
+      let result = await send(request);
       if (!result?.id || result.state !== "pending") {
         port.postMessage({ state: "unavailable" });
         return;
@@ -39,7 +42,7 @@
         await new Promise(resolve => setTimeout(resolve, 750));
         if (!cancelled) result = await send({ type: "passkey-status", id });
       }
-      if (!cancelled) port.postMessage(["complete", "unavailable"].includes(result?.state) ? result : { state: "cancelled" });
+      if (!cancelled) port.postMessage(["complete", "unavailable", "excluded"].includes(result?.state) ? result : { state: "cancelled" });
     } catch {
       if (!cancelled) port.postMessage({ state: id ? "cancelled" : "unavailable" });
     } finally {

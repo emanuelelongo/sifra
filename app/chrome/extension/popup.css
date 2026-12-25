@@ -185,3 +185,18 @@ li + li { border-top: 1px solid var(--border); }
 .search-result { padding: 8px 0; }
 .search-result button { grid-area: 1 / 2 / span 2; font-size: 14px; }
 .ellipsis { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+#passkey-entry-vault, #passkey-entry-search { margin-top: 8px; }
+#passkey-open-entries { width: 100%; }
+.passkey-or {
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 8px;
+}
+.passkey-or::before, .passkey-or::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--border);
+}

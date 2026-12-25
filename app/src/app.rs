@@ -12467,8 +12467,12 @@ impl SifraApp {
     }
 
     fn browser_save_to_vault(&mut self, vault_id: &str, site: &str, id: Option<&str>, revision: Option<i64>, username: &str, password: &str) -> Result<(), String> {
+        self.with_browser_save_target(vault_id, |app| app.browser_save_reviewed(site, id, revision, username, password))
+    }
+
+    fn with_browser_save_target<T>(&mut self, vault_id: &str, save: impl FnOnce(&mut Self) -> Result<T, String>) -> Result<T, String> {
         if self.vault.as_ref().is_some_and(|vault| vault.vault_id == vault_id) {
-            return self.browser_save_reviewed(site, id, revision, username, password);
+            return save(self);
         }
         if self.mode != Mode::View || self.pending_remote.is_some() || self.delete_auth.is_some() || self.delete_request.is_some() {
             return Err("Finish the open vault operation in Sifra and sign in again.".into());
@@ -12483,7 +12487,7 @@ impl SifraApp {
         }
         let mut worker = self.make_settings_vault(&path, &managed_id)?;
         worker.exchange(self);
-        let saved = self.browser_save_reviewed(site, id, revision, username, password);
+        let saved = save(self);
         if saved.is_ok() && self.all_vaults {
             self.other_entries.insert(path.clone(), self.vault.as_ref().unwrap().entries.clone());
         }
@@ -12586,6 +12590,12 @@ impl SifraApp {
         let request = match request {
             Request::StartPasskey { origin, rp_id, challenge, allowed } => {
                 return self.start_browser_passkey(origin, rp_id, challenge, allowed);
+            }
+            Request::StartPasskeyRegistration { origin, rp_id, challenge, excluded, user_name, user_handle } => {
+                return self.start_browser_passkey_registration(origin, rp_id, challenge, excluded, user_name, user_handle);
+            }
+            Request::SearchPasskeyEntries { origin, id, vault, query, offset } => {
+                return self.search_browser_passkey_entries(&origin, &id, &vault, &query, offset);
             }
             Request::ApprovePasskey { origin, id, choice } => {
                 return self.approve_browser_passkey(&origin, &id, choice);
