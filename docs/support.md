@@ -6,6 +6,8 @@ permalink: /support/
 ---
 # Support
 
+For setup instructions and feature walkthroughs, see the [Sifra user guide]({{ '/guide/' | relative_url }}).
+
 ## Set up AutoFill on iPhone or iPad
 
 In iOS Settings, go to **General → AutoFill & Passwords** and enable Sifra. In Sifra, open **Vault settings**, select the vault and enable **Use in Password AutoFill**.

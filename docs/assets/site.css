@@ -27,7 +27,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 }
 .site-header { border-bottom: 1px solid var(--line); }
 .site-footer { margin-top: 4rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .9rem; }
-.brand { display: inline-flex; gap: .55rem; align-items: center; color: var(--text); font-weight: 750; font-size: 1.15rem; text-decoration: none; }
+.brand { display: inline-flex; flex-shrink: 0; gap: .55rem; align-items: center; color: var(--text); font-weight: 750; font-size: 1.15rem; text-decoration: none; }
 nav { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; }
 nav a { color: var(--muted); text-decoration: none; }
 nav a:hover { text-decoration: underline; }
@@ -76,9 +76,16 @@ nav a:hover { text-decoration: underline; }
 .document h2 { font-size: 1.3rem; margin-top: 2.35rem; }
 .document p, .document li { color: var(--muted); }
 .document li + li { margin-top: .6rem; }
+.document figure { margin: 1.7rem 0; }
+.document figure img { display: block; max-width: 100%; height: auto; border-radius: .65rem; }
+.document figure.phone img { width: min(100%, 280px); }
+.document figcaption, .chapter-back { color: var(--muted); font-size: .9rem; }
+.document figcaption { margin-top: .5rem; }
+.document pre { background: var(--panel); padding: 1rem; border-radius: .5rem; overflow-x: auto; }
 
 @media (max-width: 650px) {
   .frame { width: calc(100% - 2rem); }
+  .site-header nav { justify-content: flex-end; gap: .3rem .8rem; }
   .features { grid-template-columns: 1fr; gap: 1.4rem; }
   .site-footer { align-items: flex-start; flex-direction: column; }
 }

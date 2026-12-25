@@ -16,12 +16,16 @@
       Sifra
     </a>
     <nav aria-label="Main navigation">
+      <a href="{{ '/guide/' | relative_url }}">Guide</a>
       <a href="{{ '/support/' | relative_url }}">Support</a>
       <a href="{{ '/privacy/' | relative_url }}">Privacy</a>
       <a href="https://github.com/emanuelelongo/sifra">GitHub</a>
     </nav>
   </header>
   <main id="main" class="{% if page.home %}home{% else %}document{% endif %} frame">
+    {% if page.guide_chapter %}
+    <a class="chapter-back" href="{{ '/guide/' | relative_url }}">← User guide</a>
+    {% endif %}
     {{ content }}
   </main>
   <footer class="site-footer frame">
