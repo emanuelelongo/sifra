@@ -30,7 +30,12 @@ Open the Sifra entry to copy the current code. Where supported, AutoFill and the
 
 If you sync the vault, the passkey travels with the entry. On another device, open the synced vault and enable the appropriate credential provider before signing in. Check that you can still access the account before removing its passkey from Sifra.
 
-## Connect a desktop browser
+## Browser extensions
+
+The extensions use Sifra Desktop to fill and save logins and fill one-time codes.
+
+- [Download the Chrome and Brave extension](https://github.com/emanuelelongo/sifra/releases/latest/download/Sifra-Chrome-Extension.zip)
+- [Download the Firefox extension](https://github.com/emanuelelongo/sifra/releases/latest/download/Sifra-Firefox-Extension.zip)
 
 1. Install the Sifra extension for **Chrome**, **Brave** or **Firefox** on a supported platform.
 2. Open and unlock Sifra Desktop. In **App settings → Browser integration**, choose **Enable browser integration**.
