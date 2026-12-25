@@ -20,16 +20,28 @@ home: true
 </figure>
 
 <section class="features" aria-label="Sifra features">
-  <div>
-    <h2>Sign in with less typing</h2>
-    <p>Save passkeys and use AutoFill for passwords and one-time codes.</p>
-  </div>
-  <div>
-    <h2>Choose where vaults sync</h2>
-    <p>Vaults are encrypted on your device before they sync. You can share an encrypted vault through a storage provider you choose.</p>
-  </div>
-  <div>
-    <h2>Check saved passwords</h2>
-    <p>Find weak or reused passwords and optionally check whether they appeared in known breaches.</p>
-  </div>
+  <article class="feature">
+    <div class="feature-copy">
+      <h2>Password Audit</h2>
+      <p>Find weak and reused passwords in one place. Turn on breach checks to flag passwords found in known data leaks, then open the affected entry directly from the audit.</p>
+      <a href="{{ '/guide/recovery/' | relative_url }}#review-saved-passwords">How Password Audit works <span aria-hidden="true">→</span></a>
+    </div>
+    <img src="{{ '/screenshots/ios-password-audit.png' | relative_url }}" alt="Password Audit groups compromised, weak and reused passwords by finding" width="482" height="990" loading="lazy">
+  </article>
+  <article class="feature">
+    <div class="feature-copy">
+      <h2>Nerd mode</h2>
+      <p>Edit entries as plain text. Use headings for sections and simple suffixes for passwords, links and other typed fields. Switch back to the standard editor whenever you like.</p>
+      <a href="{{ '/guide/entries/' | relative_url }}#use-nerd-mode">See the Nerd mode syntax <span aria-hidden="true">→</span></a>
+    </div>
+    <img src="{{ '/screenshots/guide-nerd.webp' | relative_url }}" alt="Nerd mode shows a sample entry in plain text and a guide to field suffixes" width="482" height="990" loading="lazy">
+  </article>
+  <article class="feature">
+    <div class="feature-copy">
+      <h2>One-time codes</h2>
+      <p>See your authenticator codes together on one screen. Choose <strong>All vaults</strong> to see codes across your vaults, and copy the one you need without opening its entry.</p>
+      <a href="{{ '/guide/sign-in/' | relative_url }}#find-all-your-one-time-codes">Find and use your codes <span aria-hidden="true">→</span></a>
+    </div>
+    <img src="{{ '/screenshots/one-time-codes.webp' | relative_url }}" alt="Sifra shows four authenticator codes together in the One-time codes view" width="482" height="990" loading="lazy">
+  </article>
 </section>

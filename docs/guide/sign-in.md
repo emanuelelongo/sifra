@@ -21,6 +21,10 @@ When a service offers an authenticator app as a second factor, open its setup sc
 
 Open the Sifra entry to copy the current code. Where supported, AutoFill and the desktop browser extension can fill it in. If the service rejects a newly generated code, check that the device clock is set automatically.
 
+## Find all your one-time codes
+
+Open **One-time codes** in the main view to see your configured codes and when they refresh. Select **All vaults** to see codes across vaults, or choose one vault to narrow the list. Copy the current code directly from this view.
+
 ## Passkeys
 
 1. On the site or app, open its security settings and choose to add a passkey.
