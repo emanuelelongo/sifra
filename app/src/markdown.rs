@@ -186,7 +186,7 @@ pub fn from_nerd(text: &str, previous: &Entry) -> Result<Entry, NerdError> {
     Ok(entry)
 }
 
-fn validate_passkey(passkey: &Passkey) -> Result<(), &'static str> {
+pub(crate) fn validate_passkey(passkey: &Passkey) -> Result<(), &'static str> {
     if !url::Url::parse(&format!("https://{}", passkey.relying_party))
         .is_ok_and(|url| url.host_str() == Some(passkey.relying_party.as_str()))
     {

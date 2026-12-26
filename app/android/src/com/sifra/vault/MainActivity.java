@@ -65,7 +65,12 @@ public final class MainActivity extends Activity {
     private static final int PAIR = 7;
     private static final int PAIR_ROTATED = 701;
     private static final String CLOUD_KEY_CHANGED = "The vault key changed. Use its Recovery Words or pair with a device that can open it.";
-    private File cloudKeyChanged;
+    private final java.util.Set<File> changedVaultKeys = new java.util.HashSet<>();
+    private View vaultSettingsScreen;
+    private EditText entrySearch;
+    private View entrySearchBox;
+    private boolean searchAllFields;
+    private Action refreshVisibleEntries;
     private static final int CLOUD = 8;
     private static final int SCAN_WORDS = 9, LOAD_WORDS = 10, SCAN_TOTP = 11;
     private static final long MAX_VAULT_BYTES = 64L * 1024 * 1024;
@@ -77,7 +82,12 @@ public final class MainActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Handler ticks = new Handler(android.os.Looper.getMainLooper());
     private final Handler syncTimer = new Handler(android.os.Looper.getMainLooper());
-    private final Runnable syncTick = () -> syncCloud(false);
+    private final Runnable syncTick = new Runnable() {
+        @Override public void run() {
+            syncCloud(false);
+            if (canSyncCurrentVault()) syncTimer.postDelayed(this, 30_000);
+        }
+    };
     private final Handler idleTimer = new Handler(android.os.Looper.getMainLooper());
     private final Runnable autoLock = this::lock;
     private final Handler clipboardTimer = new Handler(android.os.Looper.getMainLooper());
@@ -123,6 +133,7 @@ public final class MainActivity extends Activity {
         }
         updateTypefaces();
         theme(FlowView.selectedTheme(this));
+        updateLauncherIcon(appearance);
         crtGlitch = getPreferences(MODE_PRIVATE).getBoolean("crtGlitch", true);
         directory = new File(getNoBackupFilesDir(), "vaults");
         if (state != null) {
@@ -203,6 +214,13 @@ public final class MainActivity extends Activity {
     }
 
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN
+            && entrySearch != null && entrySearch.hasFocus()) {
+            android.graphics.Rect bounds = new android.graphics.Rect();
+            if (entrySearchBox.getGlobalVisibleRect(bounds) && !bounds.contains((int) event.getRawX(), (int) event.getRawY())) {
+                dismissEntrySearch();
+            }
+        }
         if (swipeTab >= 0 && activeScroll != null && !busy) {
             if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
                 downX = event.getX();
@@ -228,6 +246,13 @@ public final class MainActivity extends Activity {
             }
         }
         return super.dispatchTouchEvent(event);
+    }
+
+    private void dismissEntrySearch() {
+        if (entrySearch == null || !entrySearch.hasFocus()) return;
+        getSystemService(android.view.inputmethod.InputMethodManager.class)
+            .hideSoftInputFromWindow(entrySearch.getWindowToken(), 0);
+        entrySearch.clearFocus();
     }
 
     private void home() {
@@ -259,11 +284,33 @@ public final class MainActivity extends Activity {
             navigationRow("Restore backup", android.R.drawable.ic_menu_revert, () -> chooseDocument(RESTORE_BACKUP));
         }
         if (welcome) attempt(() -> pendingCloudActions(CloudStore.pending(this)));
-        navigationRow("Import vault", android.R.drawable.ic_menu_upload, () -> chooseDocument(IMPORT_ENTRIES));
+        navigationRow("Import from another password manager", android.R.drawable.ic_menu_upload, this::importFormats);
+    }
+
+    private void importFormats() {
+        importFormats(this::home);
+    }
+
+    private void importFormats(Action returnToSettings) {
+        page("Import passwords", returnToSettings);
+        body.addView(secondary("Export an unencrypted file from your password manager in one of these formats. Sifra will import its entries into a new vault."));
+        addSectionHeading(body, "Supported formats");
+        for (String format : new String[] {
+            "1Password (.1pux)", "Bitwarden (JSON)", "Apple Passwords (CSV)",
+            "NordPass (CSV)", "Keeper (JSON)", "Proton Pass (ZIP or CSV)",
+            "LastPass (CSV)", "Enpass (JSON)", "Password Safe (CSV)", "Sifra (JSON export)"
+        }) {
+            body.addView(label(format, 16));
+        }
+        primary("Choose export file", () -> chooseDocument(IMPORT_ENTRIES));
     }
 
     private void openVaultSources() {
-        page("Open vault", this::home);
+        openVaultSources(this::home);
+    }
+
+    private void openVaultSources(Action returnToSettings) {
+        page("Open vault", returnToSettings);
         navigationRow("This device", android.R.drawable.ic_menu_agenda, () -> chooseDocument(IMPORT));
         navigationRow("Dropbox", android.R.drawable.ic_menu_upload, () -> openCloudSource("dropbox"));
         navigationRow("S3-compatible storage", android.R.drawable.ic_menu_upload, () -> openCloudSource("s3"));
@@ -366,7 +413,9 @@ public final class MainActivity extends Activity {
         }
         if (request == PAIR_ROTATED) {
             if (result == RESULT_OK) {
-                cloudKeyChanged = null;
+                if (data != null && data.hasExtra("vault")) {
+                    changedVaultKeys.remove(new File(directory, data.getStringExtra("vault")));
+                }
                 lock();
             }
             return;
@@ -472,7 +521,7 @@ public final class MainActivity extends Activity {
                 background("Opening vault", () -> {
                     try { opened[0] = Core.unlock(existing.getPath(), copy); }
                     finally { Arrays.fill(copy, (byte) 0); }
-                }, () -> entries(1), () -> credentials(existing, null, false), () -> {
+                }, () -> { scheduleSync(); entries(1); }, () -> credentials(existing, null, false), () -> {
                     if (isDestroyed() || !foreground || interruptedUnlock) {
                         Core.close(opened[0]);
                         return false;
@@ -671,20 +720,23 @@ public final class MainActivity extends Activity {
             body.addView(secondary("Version information is unavailable."));
         }
         body.addView(secondary("Source-available"));
+        button("Sifra website", () -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://sifra.0x7f.it/"))));
         button("Apache License 2.0 with Commons Clause v1.0",
             () -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(repository + "/blob/main/LICENSE"))));
         button("Source code", () -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(repository))));
 
         body = section(settings, "Apps & extensions");
+        String release = repository + "/releases/latest";
         String[][] links = {
-            {"Desktop app", "#build-and-test"},
-            {"iPhone & iPad app", "/tree/main/app/ios"},
-            {"iOS Password AutoFill extension", "/tree/main/app/ios/SifraAutoFill"},
-            {"Chrome & Brave extension", "/tree/main/app/chrome"},
-            {"Firefox extension", "/tree/main/app/firefox"}
+            {"Desktop app", release},
+            {"iPhone & iPad app (TestFlight)", "https://testflight.apple.com/join/2zebeyUk"},
+            {"Android app (APK)", release + "/download/Sifra-Android-arm64-debug.apk"},
+            {"Chrome & Brave extension", release + "/download/Sifra-Chrome-Extension.zip"},
+            {"Firefox extension", release + "/download/Sifra-Firefox-Extension.zip"},
+            {"Browser extension setup", "https://sifra.0x7f.it/guide/sign-in/#browser-extensions"}
         };
         for (String[] link : links) {
-            button(link[0], () -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(repository + link[1]))));
+            button(link[0], () -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(link[1]))));
         }
 
         body = section(settings, "Security algorithms");
@@ -892,6 +944,9 @@ public final class MainActivity extends Activity {
                         try { Core.run(0, "faviconDownload", site, iconDirectory()); }
                         catch (Exception ignored) {}
                     }
+                    runOnUiThread(() -> {
+                        if (!isDestroyed() && foreground && refreshVisibleEntries != null) attempt(refreshVisibleEntries);
+                    });
                 });
             });
         }
@@ -1020,16 +1075,26 @@ public final class MainActivity extends Activity {
             .putBoolean("paperTheme", selected == FlowView.Theme.PAPER).apply();
         FlowView.applyAppearance(this, selected);
         theme(selected);
-        boolean amber = selected == FlowView.Theme.AMBER;
+        updateLauncherIcon(selected);
+        settings();
+    }
+
+    private void updateLauncherIcon(FlowView.Theme selected) {
+        String enabled = selected == FlowView.Theme.PAPER ? ".PaperLauncher"
+            : selected == FlowView.Theme.AMBER ? ".AmberLauncher" : ".PhosphorLauncher";
         android.content.pm.PackageManager packages = getPackageManager();
         int keep = android.content.pm.PackageManager.DONT_KILL_APP;
-        packages.setComponentEnabledSetting(new android.content.ComponentName(this,
-            getPackageName() + (amber ? ".AmberLauncher" : ".PhosphorLauncher")),
-            android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED, keep);
-        packages.setComponentEnabledSetting(new android.content.ComponentName(this,
-            getPackageName() + (amber ? ".PhosphorLauncher" : ".AmberLauncher")),
-            android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED, keep);
-        settings();
+        android.content.ComponentName active = new android.content.ComponentName(this, getPackageName() + enabled);
+        if (packages.getComponentEnabledSetting(active) != android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+            packages.setComponentEnabledSetting(active, android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED, keep);
+        }
+        for (String alias : new String[]{".PhosphorLauncher", ".AmberLauncher", ".PaperLauncher"}) {
+            if (alias.equals(enabled)) continue;
+            android.content.ComponentName other = new android.content.ComponentName(this, getPackageName() + alias);
+            if (packages.getComponentEnabledSetting(other) != android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
+                packages.setComponentEnabledSetting(other, android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED, keep);
+            }
+        }
     }
 
     private void theme(FlowView.Theme selected) {
@@ -1232,13 +1297,43 @@ public final class MainActivity extends Activity {
 
     private void scheduleSync() {
         syncTimer.removeCallbacks(syncTick);
-        if (foreground && session != 0 && vault != null && new CloudStore(this, vault).connected()) {
-            syncTimer.postDelayed(syncTick, 800);
+        if (canSyncCurrentVault()) syncTimer.postDelayed(syncTick, 800);
+    }
+
+    private boolean canSyncCurrentVault() {
+        return foreground && session != 0 && vault != null && !changedVaultKeys.contains(vault)
+            && new CloudStore(this, vault).connected();
+    }
+
+    private void syncChangedVaults(java.util.Collection<File> sources) {
+        if (sources.contains(vault)) scheduleSync();
+        if (multiKey == null) return;
+        ArrayList<File> others = new ArrayList<>();
+        for (File source : sources) {
+            if (!source.equals(vault) && !changedVaultKeys.contains(source)
+                && new CloudStore(this, source).connected()) others.add(source);
         }
+        if (others.isEmpty()) return;
+        byte[] key = multiKey.clone();
+        worker.execute(() -> {
+            try {
+                for (File source : others) {
+                    long handle = 0;
+                    try {
+                        handle = Core.unlock(source.getPath(), key);
+                        CloudStore.sync(new CloudStore(this, source), handle);
+                    } catch (Exception error) {
+                        if (CLOUD_KEY_CHANGED.equals(error.getMessage())) {
+                            runOnUiThread(() -> changedVaultKeys.add(source));
+                        }
+                    } finally { Core.close(handle); }
+                }
+            } finally { Arrays.fill(key, (byte) 0); }
+        });
     }
 
     private void syncCloud(boolean manual) {
-        if (!foreground || session == 0 || vault == null) return;
+        if (!canSyncCurrentVault()) return;
         if (syncing) {
             syncAgain = true;
             return;
@@ -1248,6 +1343,8 @@ public final class MainActivity extends Activity {
         if (!store.connected()) return;
         long snapshot = Core.cloneSession(session);
         if (snapshot == 0) return;
+        long previousTime = selected.lastModified();
+        long previousSize = selected.length();
         syncing = true;
         worker.execute(() -> {
             Exception failure = null;
@@ -1258,19 +1355,31 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> {
                 syncing = false;
                 if (isDestroyed() || !foreground) return;
-                if (selected.equals(vault) && error != null && CLOUD_KEY_CHANGED.equals(error.getMessage())) {
-                    boolean newlyDetected = !selected.equals(cloudKeyChanged);
-                    cloudKeyChanged = selected;
-                    if (manual || newlyDetected) show(new AlertDialog.Builder(this).setTitle("Vault key changed")
-                        .setMessage(CLOUD_KEY_CHANGED)
-                        .setPositiveButton("Recover vault", (dialog, button) -> recoverCloudKey(selected, 1, ""))
-                        .setNegativeButton("Later", null));
+                if (error != null && CLOUD_KEY_CHANGED.equals(error.getMessage())) {
+                    boolean newlyDetected = changedVaultKeys.add(selected);
+                    if (selected.equals(vault) && newlyDetected) {
+                        if (screen == vaultSettingsScreen) vaultSettings(1);
+                        show(new AlertDialog.Builder(this).setTitle("Vault key changed")
+                            .setMessage(CLOUD_KEY_CHANGED)
+                            .setPositiveButton("Recover changed key", (dialog, button) -> recoverCloudKey(selected, 1, ""))
+                            .setNegativeButton("Later", null));
+                    }
                 } else if (manual && error != null && selected.equals(vault) &&
                     ("The cloud vault was replaced.".equals(error.getMessage()) ||
                      "Vault recovery changed on both devices. Resolve the recovery conflict before syncing.".equals(error.getMessage()) ||
                      "The cloud vault is read-only and this device has local changes.".equals(error.getMessage()))) {
                     reviewCloudCopies(selected, 1);
                 } else if (manual && error != null) showError(error);
+                else if (error == null && selected.equals(vault)) {
+                    if (refreshVisibleEntries != null
+                        && (selected.lastModified() != previousTime || selected.length() != previousSize)) {
+                        attempt(refreshVisibleEntries);
+                    }
+                    if (manual) {
+                        if (screen == vaultSettingsScreen) vaultSettings(1);
+                        android.widget.Toast.makeText(this, "Sync complete", android.widget.Toast.LENGTH_SHORT).show();
+                    }
+                }
                 if (syncAgain) {
                     syncAgain = false;
                     scheduleSync();
@@ -1293,11 +1402,13 @@ public final class MainActivity extends Activity {
         final long modified;
         final long length;
         final JSONArray entries;
-        AuditSnapshot(String id, long modified, long length, JSONArray entries) {
+        final JSONObject subtitles;
+        AuditSnapshot(String id, long modified, long length, JSONObject data) throws Exception {
             this.id = id;
             this.modified = modified;
             this.length = length;
-            this.entries = entries;
+            this.entries = data.getJSONArray("entries");
+            this.subtitles = data.getJSONObject("subtitles");
         }
     }
 
@@ -1328,7 +1439,7 @@ public final class MainActivity extends Activity {
                         try {
                             JSONObject data = (JSONObject) Core.run(handle, "entries");
                             String id = (String) Core.run(0, "vaultInfo", file.getPath());
-                            refreshed.put(file, new AuditSnapshot(id, modified, length, data.getJSONArray("entries")));
+                            refreshed.put(file, new AuditSnapshot(id, modified, length, data));
                         } finally {
                             Core.close(handle);
                         }
@@ -1406,7 +1517,8 @@ public final class MainActivity extends Activity {
                 JSONArray entries = snapshot.getValue().entries;
                 for (int i = 0; i < entries.length(); i++) {
                     JSONObject entry = entries.optJSONObject(i);
-                    if (entry != null) reuseItems.add(new EntryRow(source, entry));
+                    if (entry != null) reuseItems.add(new EntryRow(source, entry,
+                        snapshot.getValue().subtitles.optString(entry.optString("id"))));
                 }
             }
             reuseItems.sort(order);
@@ -1575,15 +1687,26 @@ public final class MainActivity extends Activity {
     private static final class EntryRow {
         final File source;
         final JSONObject entry;
-        EntryRow(File source, JSONObject entry) { this.source = source; this.entry = entry; }
+        final String subtitle;
+        EntryRow(File source, JSONObject entry) { this(source, entry, ""); }
+        EntryRow(File source, JSONObject entry, String subtitle) {
+            this.source = source;
+            this.entry = entry;
+            this.subtitle = subtitle;
+        }
     }
 
     private void readEntries(ArrayList<EntryRow> items, File source, long handle) throws Exception {
-        JSONArray array = ((JSONObject) Core.run(handle, "entries")).getJSONArray("entries");
-        for (int i = 0; i < array.length(); i++) items.add(new EntryRow(source, array.getJSONObject(i)));
+        JSONObject data = (JSONObject) Core.run(handle, "entries");
+        JSONArray array = data.getJSONArray("entries");
+        JSONObject subtitles = data.getJSONObject("subtitles");
+        for (int i = 0; i < array.length(); i++) {
+            JSONObject entry = array.getJSONObject(i);
+            items.add(new EntryRow(source, entry, subtitles.optString(entry.getString("id"))));
+        }
     }
 
-    private void entries(int filter, boolean all) throws Exception {
+    private ArrayList<EntryRow> readVaultEntries(boolean all) throws Exception {
         ArrayList<EntryRow> items = new ArrayList<>();
         readEntries(items, vault, session);
         if (all) {
@@ -1594,6 +1717,11 @@ public final class MainActivity extends Activity {
                 finally { Core.close(handle); }
             }
         }
+        return items;
+    }
+
+    private void entries(int filter, boolean all) throws Exception {
+        ArrayList<EntryRow> items = readVaultEntries(all);
         page("Sifra", all ? () -> entries(filter) : null);
         swipeTab = filter;
         swipeAll = all;
@@ -1603,7 +1731,9 @@ public final class MainActivity extends Activity {
         TextView headerTitle = (TextView) toolbar.getChildAt(toolbarStart - 1);
         headerTitle.setTooltipText(all ? "All vaults" : title(vault));
         Action navigationBack = back;
-        android.graphics.drawable.Drawable brand = getDrawable(iconResource(appearance == FlowView.Theme.AMBER ? "sifra_icon_amber" : "sifra_icon"));
+        String iconName = appearance == FlowView.Theme.PAPER ? "sifra_icon_paper"
+            : appearance == FlowView.Theme.AMBER ? "sifra_icon_amber" : "sifra_icon";
+        android.graphics.drawable.Drawable brand = getDrawable(iconResource(iconName));
         if (brand != null) {
             brand.setBounds(0, 0, dp(36), dp(36));
             headerTitle.setCompoundDrawablesRelative(brand, null, null, null);
@@ -1617,7 +1747,8 @@ public final class MainActivity extends Activity {
                 back = navigationBack;
                 toolbarIcon(iconResource("nav_vault"), "Choose vault", () -> chooseVault(filter, all));
                 toolbarIcon(iconResource("nav_lock"), "Lock vault", this::lock);
-                toolbarMenu(iconResource("nav_settings"), "Settings", new String[]{"Sync now", "Trash", "Vault settings", "App settings"},
+                toolbarMenu(iconResource("nav_settings"), "Settings",
+                    new String[]{changedVaultKeys.contains(vault) ? null : "Sync now", "Trash", "Vault settings", "App settings"},
                     () -> syncCloud(true), () -> trash(filter, all), () -> vaultSettings(filter), () -> settings(filter));
             } else {
                 back = () -> {
@@ -1663,21 +1794,50 @@ public final class MainActivity extends Activity {
         }
         LinearLayout searchBar = new LinearLayout(this);
         searchBar.setGravity(Gravity.CENTER_VERTICAL);
-        searchBar.setPadding(dp(16), dp(6), dp(12), dp(4));
+        searchBar.setPadding(dp(16), dp(6), dp(8), dp(4));
         screen.addView(searchBar, screen.indexOfChild(activeScroll));
-        EditText search = input("Search by name", "", false);
+        LinearLayout searchBox = new LinearLayout(this);
+        searchBox.setGravity(Gravity.CENTER_VERTICAL);
+        searchBox.setPadding(dp(10), 0, dp(2), 0);
+        searchBar.addView(searchBox, new LinearLayout.LayoutParams(0, -2, 1));
+        entrySearchBox = searchBox;
+        ImageView searchIcon = new ImageView(this);
+        searchIcon.setImageResource(iconResource("nav_search"));
+        searchIcon.setImageTintList(ColorStateList.valueOf(appearance.dim));
+        searchIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        searchBox.addView(searchIcon, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        EditText search = input(searchBox, "", "", false);
+        entrySearch = search;
         search.setSingleLine(true);
-        body.removeView(search);
-        searchBar.addView(search, new LinearLayout.LayoutParams(0, -2, 1));
-        android.widget.ToggleButton allFields = new android.widget.ToggleButton(this);
-        allFields.setTextOn("Fields");
-        allFields.setTextOff("Name");
-        allFields.setText("Name");
-        allFields.setTextColor(accentColor);
-        allFields.setAllCaps(false);
-        allFields.setContentDescription("Search all fields");
-        allFields.setBackground(touchBackground(0, 20));
-        searchBar.addView(allFields, new LinearLayout.LayoutParams(dp(72), dp(48)));
+        search.setTextSize(16);
+        search.setBackground(null);
+        search.setPadding(dp(8), 0, 0, 0);
+        search.setLayoutParams(new LinearLayout.LayoutParams(0, dp(48), 1));
+        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+            | android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        Runnable styleSearchBox = () -> {
+            GradientDrawable fill = surface(surfaceColor);
+            int border = search.hasFocus() ? accentColor : appearance.dim & 0x00ffffff | 0x44000000;
+            fill.setStroke(dp(1), border);
+            searchBox.setBackground(fill);
+        };
+        search.setOnFocusChangeListener((view, focused) -> styleSearchBox.run());
+        styleSearchBox.run();
+        search.setOnEditorActionListener((view, action, event) -> {
+            if (action != android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) return false;
+            dismissEntrySearch();
+            return true;
+        });
+        ImageButton clearSearch = iconButton(android.R.drawable.ic_menu_close_clear_cancel,
+            "Clear search", view -> search.setText(""));
+        clearSearch.setImageTintList(ColorStateList.valueOf(appearance.dim));
+        clearSearch.setVisibility(View.GONE);
+        searchBox.addView(clearSearch, iconSize());
+        ImageButton searchScope = iconButton(iconResource("nav_search_fields"), "Search all fields", view -> {
+            searchAllFields = !searchAllFields;
+            rerender[0].run();
+        });
+        searchBox.addView(searchScope, iconSize());
         boolean[] sortByName = {getPreferences(MODE_PRIVATE).getBoolean("sortEntriesByName", false)};
         ImageButton sort = new ImageButton(this);
         sort.setBackground(touchBackground(0, 24));
@@ -1726,6 +1886,14 @@ public final class MainActivity extends Activity {
             }
         }
         Runnable render = () -> {
+            search.setHint(searchAllFields ? "Search all fields" : "Search by name");
+            searchScope.setSelected(searchAllFields);
+            String nextScope = searchAllFields ? "Search by name" : "Search all fields";
+            searchScope.setContentDescription(nextScope);
+            searchScope.setTooltipText(nextScope);
+            searchScope.setImageTintList(ColorStateList.valueOf(searchAllFields ? accentColor : appearance.dim));
+            searchScope.setBackground(touchBackground(searchAllFields ? accentColor & 0x00ffffff | 0x22000000 : 0, 8));
+            clearSearch.setVisibility(search.length() == 0 ? View.GONE : View.VISIBLE);
             renderToolbar.run();
             ticks.removeCallbacksAndMessages(null);
             results.removeAllViews();
@@ -1736,13 +1904,13 @@ public final class MainActivity extends Activity {
             ArrayList<EntryRow> ordered = new ArrayList<>(items);
             ordered.sort(order);
             if (filter == 3) {
-                renderPasswordAudit(results, ordered, all, terms, allFields.isChecked(), order);
+                renderPasswordAudit(results, ordered, all, terms, searchAllFields, order);
                 return;
             }
             for (EntryRow item : ordered) {
                 JSONObject entry = item.entry;
                 String name = entry.optString("title");
-                String text = allFields.isChecked() ? searchText(entry) : name;
+                String text = searchAllFields ? searchText(entry) : name;
                 String haystack = text.toLowerCase(Locale.ROOT);
                 if (!Arrays.stream(terms).allMatch(haystack::contains)) continue;
                 if (filter == 0 && !entry.optBoolean("favorite")) continue;
@@ -1751,15 +1919,27 @@ public final class MainActivity extends Activity {
                 LinearLayout entryCard = renderEntryRow(results, item, filter, java.util.Collections.emptySet(),
                     all ? title(item.source) : null, () -> entries(filter, all));
                 if (filter != 2) {
-                    View entryButton = entryCard.getChildAt(0);
+                    LinearLayout entryButton = (LinearLayout) entryCard.getChildAt(0);
                     Runnable toggle = () -> {
+                        dismissEntrySearch();
                         if (!selected.add(item)) selected.remove(item);
                         rerender[0].run();
                     };
                     entryButton.setOnLongClickListener(view -> { toggle.run(); return true; });
-                    if (!selected.isEmpty()) entryButton.setOnClickListener(view -> toggle.run());
-                    entryButton.setSelected(selected.contains(item));
-                    if (selected.contains(item)) entryCard.setBackground(surface(accentColor & 0x00ffffff | 0x45000000));
+                    if (!selected.isEmpty()) {
+                        boolean checked = selected.contains(item);
+                        CheckBox indicator = new CheckBox(this);
+                        indicator.setButtonTintList(ColorStateList.valueOf(checked ? accentColor : appearance.dim));
+                        indicator.setChecked(checked);
+                        indicator.setClickable(false);
+                        indicator.setFocusable(false);
+                        indicator.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                        entryButton.addView(indicator, 0, iconSize());
+                        entryButton.setOnClickListener(view -> toggle.run());
+                        entryButton.setSelected(checked);
+                        if (checked) entryButton.setBackground(touchBackground(accentColor & 0x00ffffff | 0x33000000, 10));
+                        entryButton.getChildAt(entryButton.getChildCount() - 1).setVisibility(View.GONE);
+                    }
                 }
                 if (filter == 2) {
                     JSONArray sections = entry.optJSONArray("sections");
@@ -1773,18 +1953,26 @@ public final class MainActivity extends Activity {
                         }
                     }
                 }
+                View divider = new View(this);
+                divider.setBackgroundColor(appearance.dim & 0x00ffffff | 0x33000000);
+                LinearLayout.LayoutParams separator = new LinearLayout.LayoutParams(-1, dp(1));
+                separator.setMarginStart(dp(54));
+                results.addView(divider, separator);
             }
             if (results.getChildCount() == 0) results.addView(label("No entries", 16));
         };
         rerender[0] = render;
+        refreshVisibleEntries = () -> {
+            if (!selected.isEmpty()) return;
+            ArrayList<EntryRow> updated = readVaultEntries(all);
+            items.clear();
+            items.addAll(updated);
+            render.run();
+        };
         search.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             public void onTextChanged(CharSequence s, int start, int before, int count) { render.run(); }
             public void afterTextChanged(Editable s) {}
-        });
-        allFields.setOnCheckedChangeListener((view, checked) -> {
-            search.setHint(checked ? "Search all fields" : "Search by name");
-            render.run();
         });
         renderAudit = filter == 3 ? render : null;
         refreshPasswordAudit();
@@ -1823,7 +2011,9 @@ public final class MainActivity extends Activity {
             if (target != null) new CloudStore(this, target).requireWritable();
             for (File source : groups.keySet()) new CloudStore(this, source).requireWritable();
             byte[] key = multiKey.clone();
-            Action done = () -> { scheduleSync(); entries(filter, all); };
+            java.util.Set<File> affected = new java.util.LinkedHashSet<>(groups.keySet());
+            if (target != null) affected.add(target);
+            Action done = () -> { syncChangedVaults(affected); entries(filter, all); };
             background(target == null ? "Moving to Trash" : "Moving entries", () -> {
                 long destination = 0;
                 try {
@@ -1840,58 +2030,118 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private LinearLayout renderEntryRow(LinearLayout results, EntryRow item, int filter) {
-        return renderEntryRow(results, item, filter, java.util.Collections.emptySet(), null, () -> entries(filter));
-    }
-
     private LinearLayout renderEntryRow(LinearLayout results, EntryRow item, int filter,
         java.util.Set<String> auditedFields, String vaultName, Action returnToList) {
         JSONObject entry = item.entry;
-        String name = entry.optString("title");
-        LinearLayout entryCard = column();
-        entryCard.setFocusableInTouchMode(false);
-        entryCard.setBackground(surface(surfaceColor));
-        LinearLayout.LayoutParams placement = new LinearLayout.LayoutParams(-1, -2);
-        placement.bottomMargin = dp(6);
-        results.addView(entryCard, placement);
-        Button action = actionButton(entryCard, name, () -> {
+        LinearLayout rowGroup = column();
+        rowGroup.setFocusableInTouchMode(false);
+        results.addView(rowGroup, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout action = new LinearLayout(this);
+        action.setGravity(Gravity.CENTER_VERTICAL);
+        action.setPadding(0, dp(10), 0, dp(10));
+        action.setMinimumHeight(dp(62));
+        action.setBackground(touchBackground(0, 10));
+        action.setScreenReaderFocusable(true);
+        action.setFocusable(true);
+        action.setOnClickListener(view -> attempt(() -> {
             if (!item.source.equals(vault)) switchVault(item.source);
             detail(entry, filter, auditedFields, returnToList);
-        }, false);
-        action.setTextSize(17);
-        action.setMinHeight(dp(56));
-        action.setCompoundDrawablePadding(dp(12));
-        android.graphics.drawable.Drawable icon = entryIcon(entry);
-        if (vaultName != null && !item.source.equals(vault)) {
-            android.graphics.ColorMatrix grayscale = new android.graphics.ColorMatrix();
-            grayscale.setSaturation(0.2f);
-            icon.setColorFilter(new android.graphics.ColorMatrixColorFilter(grayscale));
+        }));
+        rowGroup.addView(action, new LinearLayout.LayoutParams(-1, -2));
+
+        action.addView(entryIconView(entry, 42), new LinearLayout.LayoutParams(dp(42), dp(42)));
+        LinearLayout captions = column();
+        captions.setFocusableInTouchMode(false);
+        LinearLayout.LayoutParams captionsLayout = new LinearLayout.LayoutParams(0, -2, 1);
+        captionsLayout.setMarginStart(dp(12));
+        action.addView(captions, captionsLayout);
+        TextView title = rowCaption(entry.optString("title"), 16, textColor);
+        title.setTypeface(headingFont);
+        captions.addView(title);
+        if (vaultName == null || !item.subtitle.isEmpty()) {
+            captions.addView(rowCaption(item.subtitle, 13, appearance.dim));
         }
-        icon.setBounds(0, 0, dp(24), dp(24));
-        action.setCompoundDrawablesRelative(icon, null, null, null);
-        if (vaultName != null) {
-            if (!item.source.equals(vault)) entryCard.setAlpha(0.76f);
-            TextView subtitle = secondary(vaultName);
-            subtitle.setPaddingRelative(dp(48), 0, dp(12), dp(8));
-            entryCard.addView(subtitle);
+        if (vaultName != null) captions.addView(rowCaption(vaultName, 12, appearance.dim));
+
+        if (entry.optBoolean("favorite")) {
+            TextView star = rowCaption("★", 14, accentColor);
+            star.setContentDescription("Favorite");
+            star.setGravity(Gravity.CENTER);
+            action.addView(star, new LinearLayout.LayoutParams(dp(20), -2));
         }
-        return entryCard;
+        TextView arrow = rowCaption("›", 22, appearance.dim);
+        arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        arrow.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        action.addView(arrow, new LinearLayout.LayoutParams(dp(18), -2));
+        return rowGroup;
     }
 
-    private android.graphics.drawable.Drawable entryIcon(JSONObject entry) {
+    private TextView rowCaption(String text, int size, int color) {
+        TextView caption = new TextView(this);
+        caption.setText(text);
+        caption.setTextSize(size);
+        caption.setTextColor(color);
+        caption.setTypeface(interfaceFont);
+        caption.setSingleLine(true);
+        caption.setEllipsize(TextUtils.TruncateAt.END);
+        return caption;
+    }
+
+    private static final int[] AVATAR_COLORS = {
+        0xff6070d6, 0xff3e9e8c, 0xffbe7060, 0xff8c6abe,
+        0xff5684b4, 0xffba8a50, 0xff78945e, 0xffac5e80,
+    };
+
+    private View entryIconView(JSONObject entry, int size) {
+        android.graphics.drawable.Drawable websiteIcon = cachedWebsiteIcon(entry);
+        if (websiteIcon != null) {
+            ImageView image = new ImageView(this);
+            image.setImageDrawable(websiteIcon);
+            image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            int inset = dp(Math.round(size * .14f));
+            image.setPadding(inset, inset, inset, inset);
+            GradientDrawable tile = surface(0xffffffff);
+            tile.setCornerRadius(dp(Math.round(size * .22f)));
+            image.setBackground(tile);
+            image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            return image;
+        }
+        StringBuilder initials = new StringBuilder();
+        for (String word : entry.optString("title").trim().split("\\s+")) {
+            if (!word.isEmpty()) initials.appendCodePoint(word.codePointAt(0));
+            if (initials.codePointCount(0, initials.length()) >= 2) break;
+        }
+        int hash = 5381;
+        for (byte value : entry.optString("id").getBytes(java.nio.charset.StandardCharsets.UTF_8)) {
+            hash = hash * 33 + (value & 0xff);
+        }
+        int color = AVATAR_COLORS[Math.floorMod(hash, AVATAR_COLORS.length)];
+        GradientDrawable tile = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[]{color, color & 0x00ffffff | 0xb8000000});
+        tile.setCornerRadius(dp(Math.round(size * .27f)));
+        TextView avatar = rowCaption(initials.length() == 0 ? "?" : initials.toString().toUpperCase(Locale.ROOT),
+            Math.round(size * .36f), 0xffffffff);
+        avatar.setTypeface(headingFont);
+        avatar.setGravity(Gravity.CENTER);
+        avatar.setBackground(tile);
+        avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return avatar;
+    }
+
+    private android.graphics.drawable.Drawable cachedWebsiteIcon(JSONObject entry) {
         if (iconsEnabled()) {
             String site = website(entry);
             if (!site.isEmpty()) {
                 try {
                     Object location = Core.run(0, "faviconPath", site, iconDirectory());
                     if (location instanceof String) {
-                        android.graphics.drawable.Drawable icon = android.graphics.drawable.Drawable.createFromPath((String) location);
-                        if (icon != null) return icon;
+                        return android.graphics.drawable.Drawable.createFromPath((String) location);
                     }
                 } catch (Exception ignored) {}
             }
         }
-        return tintedIcon(iconResource("nav_lock"));
+        return null;
     }
 
     private void switchVault(File target) throws Exception {
@@ -1907,12 +2157,16 @@ public final class MainActivity extends Activity {
         File[] files = localVaults();
         Arrays.sort(files, Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER));
         for (File file : files) {
-            button(title(file), () -> {
+            button(vaultChoiceLabel(file), () -> {
                 if (file.equals(vault)) entries(filter);
                 else authorizeVaultChoice(() -> { switchVault(file); entries(filter); });
             });
         }
         button("All vaults", () -> authorizeVaultChoice(() -> entries(filter, true)));
+    }
+
+    private String vaultChoiceLabel(File file) {
+        return title(file) + (changedVaultKeys.contains(file) ? " · Remote key changed" : "");
     }
 
     private void authorizeVaultChoice(Action action) throws Exception {
@@ -1988,10 +2242,30 @@ public final class MainActivity extends Activity {
 
     private void vaultSettings(int filter) {
         settingsPage(SettingsTab.VAULT, filter);
+        vaultSettingsScreen = screen;
         LinearLayout settings = body;
-        body.addView(secondary(title(vault)));
-        body = section(settings, "Vault security");
         File selected = vault;
+        CloudStore connection = new CloudStore(this, selected);
+        if (!connection.connected()) changedVaultKeys.remove(selected);
+        boolean keyChanged = changedVaultKeys.contains(selected);
+        body = section(settings, "Vaults");
+        button(vaultChoiceLabel(selected), () -> {
+            File[] files = localVaults();
+            Arrays.sort(files, Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER));
+            String[] labels = Arrays.stream(files).map(this::vaultChoiceLabel).toArray(String[]::new);
+            show(new AlertDialog.Builder(this).setTitle("Choose vault")
+                .setSingleChoiceItems(labels, Arrays.asList(files).indexOf(selected), (dialog, index) -> {
+                    dialog.dismiss();
+                    attempt(() -> {
+                        if (!files[index].equals(vault)) switchVault(files[index]);
+                        vaultSettings(filter);
+                    });
+                }).setNegativeButton("Cancel", null));
+        });
+        button("Create vault", () -> { lock(); credentials(null, null, false); });
+        button("Open vault", () -> openVaultSources(() -> vaultSettings(filter)));
+        button("Import from another password manager", () -> importFormats(() -> vaultSettings(filter)));
+        body = section(settings, "Vault security");
         try {
             String id = (String) Core.run(0, "vaultInfo", selected.getPath());
             android.widget.Switch check = new android.widget.Switch(this);
@@ -2015,6 +2289,8 @@ public final class MainActivity extends Activity {
         fill.setOnCheckedChangeListener((view, allowed) -> autofill.edit().putBoolean(selected.getName(), allowed).apply());
         fill.setMinHeight(dp(48));
         body.addView(fill);
+        if (keyChanged) navigationRow("Recover changed key", android.R.drawable.ic_dialog_alert,
+            () -> recoverCloudKey(selected, filter, ""));
         button("Share vault access", () -> startActivityForResult(
             new Intent(this, PairingActivity.class).putExtra("file", vault.getName()), PAIR));
         button("Test Recovery Words", () -> testWords(selected, "", filter));
@@ -2024,16 +2300,36 @@ public final class MainActivity extends Activity {
                 () -> changeVaultProtection(selected, filter, protection.getBoolean("recovery"), "", null));
         } catch (Exception ignored) {}
         body = section(settings, "Storage & sync");
-        button("Manage cloud connection", () -> startActivityForResult(
+        if (!keyChanged) button("Manage cloud connection", () -> startActivityForResult(
             new Intent(this, CloudActivity.class).putExtra("file", vault.getName()), CLOUD));
-        if (new CloudStore(this, vault).connected()) {
+        if (connection.connected()) {
+            boolean writable = false;
             try {
-                if (new CloudStore(this, vault).readOnly()) body.addView(secondary("Read-only access"));
+                JSONObject state = connection.read();
+                JSONObject config = state.getJSONObject("config");
+                String provider = "s3".equals(config.optString("provider")) ? "S3-compatible storage" : "Dropbox";
+                body.addView(secondary(provider + " · " + config.optString("remote_name", title(selected))));
+                long lastSync = state.optLong("lastSync");
+                body.addView(secondary("Last sync: " + (lastSync > 0
+                    ? java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(lastSync)) : "Never")));
+                writable = !config.optBoolean("read_only");
+                if (!writable) body.addView(secondary("Read-only access"));
             } catch (Exception error) { body.addView(secondary("Cloud settings are unavailable")); }
-            if (selected.equals(cloudKeyChanged)) button("Recover changed vault", () -> recoverCloudKey(selected, filter, ""));
-            button("Sync now", () -> syncCloud(true));
-            button("Review cloud copies", () -> reviewCloudCopies(selected, filter));
-        }
+            actionButton(body, "Sync now", () -> syncCloud(true), false).setEnabled(!keyChanged);
+            if (keyChanged) {
+                Button overwrite = actionButton(body, "Remote key changed! Overwrite with current key",
+                    () -> reviewCloudCopies(selected, filter, true), false);
+                overwrite.setTextColor(0xffe26b70);
+                overwrite.setEnabled(writable);
+                button("Disconnect", () -> confirm("Disconnect cloud storage? Both copies of the vault are kept.", "Disconnect", () ->
+                    background("Disconnecting", () -> CloudStore.disconnect(connection), () -> {
+                        changedVaultKeys.remove(selected);
+                        vaultSettings(filter);
+                    }, () -> vaultSettings(filter), () -> foreground && selected.equals(vault) && !isDestroyed())));
+            } else {
+                button("Review cloud copies", () -> reviewCloudCopies(selected, filter));
+            }
+        } else body.addView(secondary("Device only"));
         body = section(settings, "Vault management");
         button("Rename vault", () -> {
             page("Rename vault", () -> vaultSettings(filter));
@@ -2052,6 +2348,7 @@ public final class MainActivity extends Activity {
                 if (autofill.getBoolean(vault.getName(), false)) {
                     autofill.edit().remove(vault.getName()).putBoolean(target.getName(), true).apply();
                 }
+                if (changedVaultKeys.remove(vault)) changedVaultKeys.add(target);
                 lock();
             });
         });
@@ -2073,6 +2370,10 @@ public final class MainActivity extends Activity {
     }
 
     private void reviewCloudCopies(File selected, int filter) {
+        reviewCloudCopies(selected, filter, false);
+    }
+
+    private void reviewCloudCopies(File selected, int filter, boolean overwriteRotated) {
         if (syncing || session == 0 || !selected.equals(vault)) {
             showError(new IOException("Unlock the vault and wait for sync to finish."));
             return;
@@ -2082,10 +2383,19 @@ public final class MainActivity extends Activity {
         if (active == 0) return;
         JSONObject[] result = {null};
         background("Checking cloud and local copies", () -> {
-            try { result[0] = CloudStore.reviewCopies(store, active); }
+            try { result[0] = CloudStore.reviewCopies(store, active, overwriteRotated); }
             finally { Core.close(active); }
         }, () -> {
             JSONObject copies = result[0];
+            if (overwriteRotated) {
+                vaultSettings(filter);
+                if (!copies.getBoolean("canUpload")) throw new IOException("This cloud connection does not allow a safe overwrite.");
+                show(new AlertDialog.Builder(this).setTitle("Overwrite the cloud vault?")
+                    .setMessage("This uploads the vault with this device’s key and reverses the key rotation. Changes found only in the cloud copy will be overwritten. Sifra keeps the previous cloud copy on this device.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Overwrite", (dialog, index) -> attempt(() -> chooseCloudCopy(selected, filter, copies, false))));
+                return;
+            }
             page("Review cloud copies", () -> vaultSettings(filter));
             body.addView(label("Vault: " + title(selected), 18));
             if (copies.getBoolean("same")) {
@@ -2112,7 +2422,10 @@ public final class MainActivity extends Activity {
         background("Saving cloud choice", () -> {
             try { CloudStore.chooseCopy(new CloudStore(this, selected), active, choice, useRemote, saved); }
             finally { Core.close(active); }
-        }, () -> vaultSettings(filter), () -> vaultSettings(filter), () -> !isDestroyed() && foreground && selected.equals(vault));
+        }, () -> {
+            if (choice.optBoolean("overwriteRotated")) changedVaultKeys.remove(selected);
+            vaultSettings(filter);
+        }, () -> vaultSettings(filter), () -> !isDestroyed() && foreground && selected.equals(vault));
     }
 
     private File cloudCopiesDirectory() { return new File(getNoBackupFilesDir(), "cloud-conflict-copies"); }
@@ -2148,7 +2461,7 @@ public final class MainActivity extends Activity {
             }, () -> {
                 Core.close(session);
                 session = active;
-                cloudKeyChanged = null;
+                changedVaultKeys.remove(selected);
                 scheduleSync();
                 vaultSettings(filter);
             }, () -> { Core.close(active); recoverCloudKey(selected, filter, phrase); }, () -> {
@@ -2397,36 +2710,34 @@ public final class MainActivity extends Activity {
 
     private void detail(JSONObject entry, int filter, java.util.Set<String> auditedFields, Action returnToList) throws Exception {
         page("", returnToList);
-        String favorite = entry.optBoolean("favorite") ? "Remove from favorites" : "Add to favorites";
-        toolbarIcon(android.R.drawable.ic_menu_edit, "Edit", () -> edit(entry, filter, true));
-        toolbarMenu(new String[]{favorite, "Duplicate", "Move to vault", "Move to Trash"},
-            () -> {
-                JSONObject updated = new JSONObject(entry.toString());
-                updated.put("favorite", !entry.optBoolean("favorite"));
-                detail((JSONObject) core("save", updated.toString(), ""), filter, auditedFields, returnToList);
-            },
+        boolean favorite = entry.optBoolean("favorite");
+        toolbarIcon(iconResource(favorite ? "nav_favorite_filled" : "nav_favorite"),
+            favorite ? "Remove from favorites" : "Add to favorites", () -> {
+            JSONObject updated = new JSONObject(entry.toString()).put("favorite", !favorite);
+            detail((JSONObject) core("save", updated.toString(), ""), filter, auditedFields, returnToList);
+        });
+        toolbarIcon(iconResource("nav_copy"), "Duplicate entry",
             () -> show(new AlertDialog.Builder(this).setTitle("Duplicate entry")
                 .setItems(new String[]{"Fields only", "Fields and values"}, (dialog, option) -> attempt(() ->
                     edit((JSONObject) core("duplicate", entry.toString(), option == 0 ? "fieldsOnly" : ""), filter, false)))
-                .setNegativeButton("Cancel", null)),
-            () -> {
-                if (localVaults().length > 1) chooseDestination(entry, filter);
-                else show(new AlertDialog.Builder(this).setMessage("Add another vault to move this entry.")
-                    .setPositiveButton("OK", null));
-            },
-            () -> confirm("Move entry to Trash?", "Move", () -> {
+                .setNegativeButton("Cancel", null)));
+        toolbarIcon(iconResource("nav_move"), "Move to vault", () -> {
+            if (localVaults().length > 1) chooseDestination(entry, filter);
+            else show(new AlertDialog.Builder(this).setMessage("Add another vault to move this entry.")
+                .setPositiveButton("OK", null));
+        });
+        toolbarIcon(android.R.drawable.ic_menu_edit, "Edit", () -> edit(entry, filter, true));
+        ImageButton trash = iconButton(iconResource("nav_trash"), "Move to Trash", view ->
+            confirm("Move entry to Trash?", "Move to Trash", () -> {
                 core("delete", entry.getString("id"), "");
                 returnToList.run();
             }));
+        trash.setImageTintList(ColorStateList.valueOf(appearance == FlowView.Theme.PAPER ? 0xffaa343f : 0xffe26b70));
+        toolbar.addView(trash, iconSize());
         LinearLayout hero = row();
         hero.setGravity(Gravity.CENTER_VERTICAL);
         hero.setPadding(dp(4), dp(8), dp(4), dp(16));
-        ImageView icon = new ImageView(this);
-        icon.setImageDrawable(entryIcon(entry));
-        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        icon.setPadding(dp(12), dp(12), dp(12), dp(12));
-        icon.setBackground(surface(surfaceColor));
-        hero.addView(icon, new LinearLayout.LayoutParams(dp(58), dp(58)));
+        hero.addView(entryIconView(entry, 58), new LinearLayout.LayoutParams(dp(58), dp(58)));
         LinearLayout identity = column();
         identity.setFocusableInTouchMode(false);
         identity.setPadding(dp(14), 0, 0, 0);
@@ -2600,6 +2911,7 @@ public final class MainActivity extends Activity {
 
     private void editDraft(JSONObject draft, String initial, int filter, boolean existing, Action cancel) throws Exception {
         page(existing ? "Edit entry" : "New entry", cancel);
+        ScrollView editorScroll = activeScroll;
         LinearLayout form = body;
         body = section(form, "");
         EditText name = input("Name", draft.getString("title"), false);
@@ -2610,7 +2922,12 @@ public final class MainActivity extends Activity {
             draft.put("tags", new JSONArray(tags));
             for (Action read : readInputs) read.run();
         };
-        Action redraw = () -> editDraft(draft, initial, filter, existing, cancel);
+        Action redraw = () -> {
+            int offset = editorScroll.getScrollY();
+            editDraft(draft, initial, filter, existing, cancel);
+            ScrollView updated = activeScroll;
+            updated.post(() -> updated.scrollTo(0, offset));
+        };
         back = () -> {
             boolean changed;
             try { collect.run(); changed = !initial.equals(draft.toString()); }
@@ -2633,12 +2950,17 @@ public final class MainActivity extends Activity {
         JSONArray sections = draft.getJSONArray("sections");
         for (int i = 0; i < sections.length(); i++) {
             JSONObject section = sections.getJSONObject(i);
-            body = section(form, i == 0 ? "Fields" : "");
+            LinearLayout sectionCard = section(form, i == 0 ? "Fields" : "");
+            body = sectionCard;
             if (i > 0) {
-                EditText title = input("Section name", section.getString("title"), false);
-                readInputs.add(() -> section.put("title", title.getText().toString()));
                 int index = i;
-                reorderButtons(sections, index, 1, collect, redraw, "section");
+                LinearLayout header = row();
+                header.setGravity(Gravity.CENTER_VERTICAL);
+                header.addView(reorderHandle(sections, index, true, "section", collect, redraw), iconSize());
+                EditText title = input(header, "Section name", section.getString("title"), false);
+                title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+                readInputs.add(() -> section.put("title", title.getText().toString()));
+                reorderTarget(sectionCard, sections, index, true, collect, redraw);
                 button("Remove section", () -> confirm("Remove this section and its fields?", "Remove", () -> {
                     collect.run();
                     sections.remove(index);
@@ -2647,11 +2969,19 @@ public final class MainActivity extends Activity {
             }
             JSONArray fields = section.getJSONArray("fields");
             for (int j = 0; j < fields.length(); j++) {
-                if (j > 0) divider(body);
+                if (j > 0) divider(sectionCard);
+                body = column();
+                body.setFocusableInTouchMode(false);
+                sectionCard.addView(body, new LinearLayout.LayoutParams(-1, -2));
+                reorderTarget(body, fields, j, false, collect, redraw);
                 JSONObject field = fields.getJSONObject(j);
                 String kind = field.getString("kind");
                 String fieldName = field.getString("label");
-                EditText label = input("Field name", fieldName, false);
+                LinearLayout header = row();
+                header.setGravity(Gravity.CENTER_VERTICAL);
+                header.addView(reorderHandle(fields, j, false, fieldName.isEmpty() ? "field" : fieldName, collect, redraw), iconSize());
+                EditText label = input(header, "Field name", fieldName, false);
+                label.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
                 label.setTypeface(interfaceFont);
                 readInputs.add(() -> field.put("label", label.getText().toString()));
                 if (kind.equals("OneTimeCode")) {
@@ -2708,14 +3038,15 @@ public final class MainActivity extends Activity {
                 fieldActions.addView(iconButton(fieldTypeIcon(kindIndex),
                     "Field type: " + FIELD_LABELS[Math.max(0, kindIndex)],
                     view -> chooseFieldType(fields, field, collect, redraw)), iconSize());
-                addReorderButtons(fieldActions, fields, index, 0, collect, redraw, "field");
                 actionButton(fieldActions, "Remove field", () -> {
                     collect.run();
                     fields.remove(index);
                     redraw.run();
                 }, false);
             }
-            button("Add field", () -> chooseFieldType(fields, null, collect, redraw));
+            body = sectionCard;
+            Button addField = actionButton(sectionCard, "Add field", () -> chooseFieldType(fields, null, collect, redraw), false);
+            reorderTarget(addField, fields, fields.length(), false, collect, redraw);
         }
         body = form;
         button("Add section", () -> {
@@ -2738,15 +3069,13 @@ public final class MainActivity extends Activity {
                 }), false);
             }
         }
-        Button saveButton = actionButton(toolbar, "Save", () -> {
+        toolbarIcon(iconResource("nav_nerd"), "Nerd mode", () -> {
+            collect.run();
+            nerd(draft, filter, redraw, parsed -> editDraft(parsed, initial, filter, existing, cancel));
+        });
+        toolbarIcon(iconResource("nav_check"), "Save", () -> {
             collect.run();
             save(draft, filter);
-        }, false);
-        saveButton.setLayoutParams(new LinearLayout.LayoutParams(-2, dp(48)));
-        saveButton.setTextColor(accentColor);
-        toolbarMenu(new String[]{"Nerd mode"}, () -> {
-            collect.run();
-            nerd(draft, filter, redraw);
         });
     }
 
@@ -2775,22 +3104,94 @@ public final class MainActivity extends Activity {
         }).setNegativeButton("Cancel", null));
     }
 
-    private void reorderButtons(JSONArray values, int index, int first, Action collect, Action redraw, String name) {
-        if (values.length() - first > 1) addReorderButtons(row(), values, index, first, collect, redraw, name);
+    private static final class EditorDrag {
+        final JSONArray values;
+        final int index;
+        final boolean section;
+
+        EditorDrag(JSONArray values, int index, boolean section) {
+            this.values = values;
+            this.index = index;
+            this.section = section;
+        }
     }
 
-    private void addReorderButtons(LinearLayout row, JSONArray values, int index, int first, Action collect, Action redraw, String name) {
-        if (index > first) row.addView(iconButton(android.R.drawable.arrow_up_float, "Move " + name + " up", view ->
-            attempt(() -> reorder(values, index, index - 1, collect, redraw))), iconSize());
-        if (index + 1 < values.length()) row.addView(iconButton(android.R.drawable.arrow_down_float, "Move " + name + " down", view ->
-            attempt(() -> reorder(values, index, index + 1, collect, redraw))), iconSize());
+    private ImageButton reorderHandle(JSONArray values, int index, boolean section, String name, Action collect, Action redraw) {
+        EditorDrag drag = new EditorDrag(values, index, section);
+        ImageButton handle = iconButton(iconResource("nav_drag"), "Reorder " + name, view -> {
+            int first = section ? 1 : 0;
+            if (values.length() - first < 2) return;
+            PopupMenu menu = new PopupMenu(this, view);
+            if (index > first) menu.getMenu().add(0, index - 1, 0, "Move up");
+            if (index + 1 < values.length()) menu.getMenu().add(0, index + 2, 1, "Move down");
+            menu.setOnMenuItemClickListener(item -> {
+                attempt(() -> dropEditorItem(drag, values, item.getItemId(), collect, redraw));
+                return true;
+            });
+            menu.show();
+        });
+        handle.setImageTintList(ColorStateList.valueOf(appearance.dim));
+        handle.setOnLongClickListener(view -> view.startDragAndDrop(null, new View.DragShadowBuilder(view), drag, 0));
+        float[] down = {0, 0};
+        int slop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
+        handle.setOnTouchListener((view, event) -> {
+            if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+                down[0] = event.getX();
+                down[1] = event.getY();
+                view.getParent().requestDisallowInterceptTouchEvent(true);
+            } else if (event.getActionMasked() == android.view.MotionEvent.ACTION_MOVE
+                && Math.hypot(event.getX() - down[0], event.getY() - down[1]) > slop) {
+                return view.startDragAndDrop(null, new View.DragShadowBuilder(view), drag, 0);
+            } else if (event.getActionMasked() == android.view.MotionEvent.ACTION_UP
+                || event.getActionMasked() == android.view.MotionEvent.ACTION_CANCEL) {
+                view.getParent().requestDisallowInterceptTouchEvent(false);
+            }
+            return false;
+        });
+        return handle;
     }
 
-    private static void reorder(JSONArray values, int from, int to, Action collect, Action redraw) throws Exception {
+    private void reorderTarget(View view, JSONArray destination, int index, boolean section, Action collect, Action redraw) {
+        view.setOnDragListener((target, event) -> {
+            if (!(event.getLocalState() instanceof EditorDrag)) return false;
+            EditorDrag drag = (EditorDrag) event.getLocalState();
+            if (drag.section != section) return false;
+            switch (event.getAction()) {
+                case android.view.DragEvent.ACTION_DRAG_ENTERED:
+                    target.setForeground(surface(accentColor & 0x00ffffff | 0x22000000));
+                    break;
+                case android.view.DragEvent.ACTION_DRAG_EXITED:
+                case android.view.DragEvent.ACTION_DRAG_ENDED:
+                    target.setForeground(null);
+                    break;
+                case android.view.DragEvent.ACTION_DROP:
+                    target.setForeground(null);
+                    int position = index + (index < destination.length() && event.getY() >= target.getHeight() / 2f ? 1 : 0);
+                    attempt(() -> dropEditorItem(drag, destination, position, collect, redraw));
+                    break;
+            }
+            return true;
+        });
+    }
+
+    private void dropEditorItem(EditorDrag drag, JSONArray destination, int position, Action collect, Action redraw) throws Exception {
+        boolean same = drag.values == destination;
+        int target = same && position > drag.index ? position - 1 : position;
+        if (same && target == drag.index) return;
+        JSONObject item = drag.values.getJSONObject(drag.index);
+        if (!same && "OneTimeCode".equals(item.optString("kind"))) {
+            for (int index = 0; index < destination.length(); index++) {
+                if ("OneTimeCode".equals(destination.getJSONObject(index).optString("kind"))) {
+                    throw new IOException("Only one one-time code is allowed per section.");
+                }
+            }
+        }
         collect.run();
-        Object value = values.get(from);
-        values.put(from, values.get(to));
-        values.put(to, value);
+        drag.values.remove(drag.index);
+        for (int index = destination.length(); index > target; index--) {
+            destination.put(index, destination.get(index - 1));
+        }
+        destination.put(target, item);
         redraw.run();
     }
 
@@ -3040,13 +3441,17 @@ public final class MainActivity extends Activity {
         field.setSelection(field.length());
     }
 
-    private void nerd(JSONObject draft, int filter, Action cancel) throws Exception {
+    private interface ResumeNormalEditor { void show(JSONObject draft) throws Exception; }
+
+    private void nerd(JSONObject draft, int filter, Action cancel, ResumeNormalEditor resume) throws Exception {
         String formatted = (String) core("format", draft.toString(), "");
         page("Nerd mode", cancel);
         EditText editor = input("Nerd mode entry", formatted, false);
         editor.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         editor.setTypeface(codeFont);
         editor.setMinLines(8);
+        toolbarIcon(iconResource("nav_nerd"), "Back to normal editing", () ->
+            resume.show((JSONObject) core("parse", editor.getText().toString(), draft.toString())));
         primary("Save", () -> save((JSONObject) core("parse", editor.getText().toString(), draft.toString()), filter));
         button("Syntax", this::showNerdGuide);
         button("Cancel", cancel);
@@ -3089,36 +3494,139 @@ public final class MainActivity extends Activity {
         detail(entry, filter);
     }
 
-    private void trash(int filter, boolean all) throws Exception {
+    private void trash(int filter, boolean all) {
         ArrayList<EntryRow> items = new ArrayList<>();
-        int unreadable = 0;
+        java.util.Map<File, int[]> counts = new java.util.LinkedHashMap<>();
+        java.util.List<String> errors = new ArrayList<>();
+        page("Trash", () -> entries(filter, all));
+        TextView heading = (TextView) toolbar.getChildAt(toolbar.getChildCount() - 1);
+        int toolbarStart = toolbar.getChildCount();
         for (File source : all ? localVaults() : new File[]{vault}) {
-            long handle = source.equals(vault) ? session : Core.unlock(source.getPath(), multiKey);
+            long handle = 0;
             try {
-                JSONObject contents = (JSONObject) Core.run(handle, "trash", "", "");
+                handle = source.equals(vault) ? session : Core.unlock(source.getPath(), multiKey);
+                JSONObject contents = (JSONObject) Core.run(handle, "trash");
                 JSONArray deleted = contents.getJSONArray("items");
-                unreadable += contents.getInt("unreadable");
-                for (int index = 0; index < deleted.length(); index++) items.add(new EntryRow(source, deleted.getJSONObject(index)));
+                counts.put(source, new int[]{deleted.length(), contents.getInt("unreadable")});
+                for (int i = 0; i < deleted.length(); i++) items.add(new EntryRow(source, deleted.getJSONObject(i)));
+            } catch (Exception error) {
+                errors.add(title(source) + ": " + error.getMessage());
             } finally { if (handle != session) Core.close(handle); }
         }
-        page("Trash", () -> entries(filter, all));
-        if (unreadable > 0) body.addView(secondary("Some Trash items couldn’t be opened. They were kept on this device."));
-        else if (items.isEmpty()) body.addView(label("Trash is empty", 16));
-        for (EntryRow row : items) {
-            String name = row.entry.getString("title");
-            button(all ? name + "\n" + title(row.source) : name, () -> show(new AlertDialog.Builder(this)
-                .setTitle(name).setItems(new String[]{"Restore", "Delete permanently"}, (d, index) -> attempt(() -> {
-                    if (index == 0) updateTrash(row, true, filter, all);
-                    else confirm("Delete entry permanently?", "Delete", () -> updateTrash(row, false, filter, all));
-                })).setNegativeButton("Cancel", null)));
-        }
+        items.sort(Comparator.comparing(row -> row.entry.optString("title"), String.CASE_INSENSITIVE_ORDER));
+        boolean unreadable = counts.values().stream().anyMatch(count -> count[1] > 0);
+        java.util.Set<EntryRow> selected = new java.util.LinkedHashSet<>();
+        Runnable[] render = {null};
+        Action navigateBack = back;
+        render[0] = () -> {
+            toolbar.removeViews(toolbarStart, toolbar.getChildCount() - toolbarStart);
+            body.removeAllViews();
+            heading.setText(selected.isEmpty() ? "Trash" : selected.size() + " selected");
+            back = selected.isEmpty() ? navigateBack : () -> {
+                selected.clear();
+                render[0].run();
+            };
+            if (selected.isEmpty()) {
+                Button empty = actionButton(toolbar, "Empty Trash", () -> show(new AlertDialog.Builder(this)
+                    .setTitle("Empty Trash?")
+                    .setMessage(unreadable
+                        ? "All items in this Trash will be permanently deleted, including items Sifra couldn’t open."
+                        : "All items in this Trash will be permanently deleted.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Empty Trash", (dialog, index) -> emptyTrash(counts, filter, all))), false);
+                empty.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
+                empty.setEnabled(errors.isEmpty() && (!items.isEmpty() || unreadable));
+                if (empty.isEnabled()) empty.setTextColor(0xffe26b70);
+            } else {
+                toolbarIcon(android.R.drawable.ic_menu_delete, "Delete selected items permanently", () ->
+                    confirm("Delete " + selected.size() + " selected items permanently?", "Delete permanently",
+                        () -> purgeTrash(new ArrayList<>(selected), filter, all)));
+            }
+            for (String error : errors) body.addView(secondary(error));
+            if (unreadable) body.addView(secondary("Some Trash items couldn’t be opened. You can remove them with Empty Trash."));
+            else if (items.isEmpty() && errors.isEmpty()) body.addView(label("Trash is empty", 16));
+            for (EntryRow row : items) {
+                String name = row.entry.optString("title");
+                if (name.isEmpty()) name = "Untitled";
+                String rowTitle = name;
+                Runnable toggle = () -> {
+                    if (!selected.add(row)) selected.remove(row);
+                    render[0].run();
+                };
+                Button item = actionButton(body, all ? name + "\n" + title(row.source) : name, () -> {
+                    if (!selected.isEmpty()) toggle.run();
+                    else show(new AlertDialog.Builder(this).setTitle(rowTitle)
+                        .setItems(new String[]{"Restore", "Select", "Delete permanently"}, (dialog, index) -> attempt(() -> {
+                            if (index == 0) restoreTrash(row, filter, all);
+                            else if (index == 1) toggle.run();
+                            else confirm("Delete this item permanently?", "Delete permanently",
+                                () -> purgeTrash(java.util.Collections.singletonList(row), filter, all));
+                        })).setNegativeButton("Cancel", null));
+                }, false);
+                item.setSelected(selected.contains(row));
+                item.setBackground(touchBackground(selected.contains(row) ? surfaceColor : 0, 14));
+                item.setOnLongClickListener(view -> { toggle.run(); return true; });
+            }
+        };
+        render[0].run();
     }
 
-    private void updateTrash(EntryRow row, boolean restore, int filter, boolean all) throws Exception {
-        if (!row.source.equals(vault)) switchVault(row.source);
-        JSONObject result = (JSONObject) core(restore ? "restore" : "purge", row.entry.getString("id"), "");
+    private void emptyTrash(java.util.Map<File, int[]> counts, int filter, boolean all) {
+        long active = Core.cloneSession(session);
+        if (active == 0) { showError(new IOException("Unlock the vault first.")); return; }
+        File selected = vault;
+        byte[] key = multiKey == null ? null : multiKey.clone();
+        Action reload = () -> trash(filter, all);
+        background("Emptying Trash", () -> {
+            try {
+                for (java.util.Map.Entry<File, int[]> contents : counts.entrySet()) {
+                    int[] count = contents.getValue();
+                    if (count[0] == 0 && count[1] == 0) continue;
+                    long handle = contents.getKey().equals(selected) ? active : Core.unlock(contents.getKey().getPath(), key);
+                    try { Core.emptyTrash(handle, count[0], count[1]); }
+                    finally { if (handle != active) Core.close(handle); }
+                }
+            } finally {
+                Core.close(active);
+                if (key != null) Arrays.fill(key, (byte) 0);
+            }
+        }, reload, reload, () -> foreground && session != 0 && !isDestroyed());
+    }
+
+    private void purgeTrash(java.util.List<EntryRow> rows, int filter, boolean all) {
+        long active = Core.cloneSession(session);
+        if (active == 0) { showError(new IOException("Unlock the vault first.")); return; }
+        File selected = vault;
+        byte[] key = multiKey == null ? null : multiKey.clone();
+        Action reload = () -> trash(filter, all);
+        background("Deleting from Trash", () -> {
+            int deleted = 0;
+            try {
+                for (EntryRow row : rows) {
+                    long handle = row.source.equals(selected) ? active : Core.unlock(row.source.getPath(), key);
+                    try { Core.run(handle, "purge", row.entry.getString("id")); }
+                    finally { if (handle != active) Core.close(handle); }
+                    deleted++;
+                }
+            } catch (Exception error) {
+                throw new IOException("Deleted " + deleted + " of " + rows.size() + " items. " + error.getMessage(), error);
+            } finally {
+                Core.close(active);
+                if (key != null) Arrays.fill(key, (byte) 0);
+            }
+        }, reload, reload, () -> foreground && session != 0 && !isDestroyed());
+    }
+
+    private void restoreTrash(EntryRow row, int filter, boolean all) throws Exception {
+        CloudStore store = new CloudStore(this, row.source);
+        store.requireWritable();
+        long handle = row.source.equals(vault) ? session : Core.unlock(row.source.getPath(), multiKey);
+        JSONObject result;
+        try { result = (JSONObject) Core.run(handle, "restore", row.entry.getString("id")); }
+        finally { if (handle != session) Core.close(handle); }
+        syncChangedVaults(java.util.Collections.singleton(row.source));
         trash(filter, all);
-        if (result != null && !result.isNull("warning")) showError(new IOException(result.getString("warning")));
+        if (!result.isNull("warning")) showError(new IOException(result.getString("warning")));
     }
 
     private void copy(String value) {
@@ -3174,10 +3682,45 @@ public final class MainActivity extends Activity {
     }
 
     private void page(String title, Action backAction) {
+        vaultSettingsScreen = null;
+        entrySearch = null;
+        entrySearchBox = null;
+        refreshVisibleEntries = null;
         ticks.removeCallbacksAndMessages(null);
         swipeTab = -1;
         back = backAction;
-        ScrollView scroll = new ScrollView(this);
+        ScrollView scroll = new ScrollView(this) {
+            private int dragSpeed;
+            private final Runnable scrollDuringDrag = new Runnable() {
+                @Override public void run() {
+                    if (dragSpeed == 0) return;
+                    scrollBy(0, dragSpeed);
+                    postOnAnimation(this);
+                }
+            };
+
+            @Override public boolean dispatchDragEvent(android.view.DragEvent event) {
+                if (event.getLocalState() instanceof EditorDrag) {
+                    if (event.getAction() == android.view.DragEvent.ACTION_DRAG_LOCATION) {
+                        int speed = event.getY() < dp(56) ? -dp(6) :
+                            event.getY() > getHeight() - dp(56) ? dp(6) : 0;
+                        if (dragSpeed == 0 && speed != 0) postOnAnimation(scrollDuringDrag);
+                        if (speed == 0) removeCallbacks(scrollDuringDrag);
+                        dragSpeed = speed;
+                    } else if (event.getAction() != android.view.DragEvent.ACTION_DRAG_ENTERED) {
+                        dragSpeed = 0;
+                        removeCallbacks(scrollDuringDrag);
+                    }
+                }
+                return super.dispatchDragEvent(event);
+            }
+
+            @Override protected void onDetachedFromWindow() {
+                dragSpeed = 0;
+                removeCallbacks(scrollDuringDrag);
+                super.onDetachedFromWindow();
+            }
+        };
         activeScroll = scroll;
         canvas = new FrameLayout(this);
         canvas.addView(new View(this) {
@@ -3262,7 +3805,7 @@ public final class MainActivity extends Activity {
     private void toolbarMenu(int icon, String name, String[] labels, Action... actions) {
         toolbar.addView(iconButton(icon, name, anchor -> {
             PopupMenu menu = new PopupMenu(this, anchor);
-            for (int i = 0; i < labels.length; i++) menu.getMenu().add(0, i, i, labels[i]);
+            for (int i = 0; i < labels.length; i++) if (labels[i] != null) menu.getMenu().add(0, i, i, labels[i]);
             menu.setOnMenuItemClickListener(item -> {
                 attempt(actions[item.getItemId()]);
                 return true;

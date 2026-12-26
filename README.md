@@ -25,7 +25,7 @@ Sifra’s default theme has a **retro** look inspired by CRT monitors. You can s
 - **Passkeys** for signing in to apps and websites
 - **Biometric unlock**
 - **Password generator and audit** with strength estimates and optional breach checks
-- **Import** from other password manager exports
+- **Import** from 1Password, Bitwarden, Apple Passwords, NordPass, Keeper, Proton Pass, LastPass, Enpass, and Password Safe
 - **Export** to JSON or an encrypted backup
 
 <img src="docs/screenshots/ios-entry.png" width="330" alt="The entry editor with custom fields grouped into sections.">
@@ -173,7 +173,6 @@ Features under consideration include the following.
 - An optional self-hosted server for syncing encrypted vaults.
 - Sync with Google Drive, OneDrive and WebDAV services such as Nextcloud.
 - Decoy unlock using a separate password and a vault with dummy credentials, with an optional alert to a trusted contact.
-- Imports from 1Password, Bitwarden, Apple Passwords and other password managers.
 - Passkey creation and sign-in through the desktop browser extensions.
 
 ## License

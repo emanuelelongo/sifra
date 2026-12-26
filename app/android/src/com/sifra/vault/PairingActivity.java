@@ -277,7 +277,7 @@ public final class PairingActivity extends Activity {
                         });
                         throw error;
                     } finally { if (key != null) java.util.Arrays.fill(key, (byte) 0); }
-                }, ignored -> { setResult(RESULT_OK); finish(); });
+                }, ignored -> { setResult(RESULT_OK, new Intent().putExtra("vault", target.getName())); finish(); });
             } else {
                 run(() -> {
                     long session = 0;

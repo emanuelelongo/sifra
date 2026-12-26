@@ -1,0 +1,3 @@
+url,username,password,extra,name,grouping,fav
+https://login.example.test,alice@example.test,"demo, ""password""&","Nota dimostrativa, con virgola.
+Seconda riga.",Caffè demo,Demo,1

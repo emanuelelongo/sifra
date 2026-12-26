@@ -2032,6 +2032,7 @@ struct SettingsState {
     remote_words: zeroize::Zeroizing<String>,
     open: bool,
     vault_form: Option<ManagedVaultForm>,
+    showing_import_formats: bool,
     cloud_import_form: Option<CloudImportForm>,
     export_path: Option<(ExportFormat, String)>,
     rename_vault: Option<String>,
@@ -2101,6 +2102,7 @@ struct SettingsFlags {
 impl SettingsState {
     fn clear_vault_forms(&mut self) {
         self.vault_form = None;
+        self.showing_import_formats = false;
         self.cloud_import_form = None;
         self.dropbox_connect_picker = DropboxFolderPicker::default();
         self.verify_recovery_words = None;
@@ -2118,6 +2120,7 @@ impl SettingsState {
             open: false,
             remote_words: zeroize::Zeroizing::default(),
             vault_form: None,
+            showing_import_formats: false,
             cloud_import_form: None,
             export_path: None,
             rename_vault: None,
@@ -8506,7 +8509,7 @@ fn pick_vault_file() -> Option<PathBuf> {
 fn pick_import_file() -> Option<PathBuf> {
     rfd::FileDialog::new()
         .set_title("Import vault")
-        .add_filter("JSON and CSV exports", &["json", "csv"])
+        .add_filter("Password manager exports", &["json", "csv", "1pux", "zip"])
         .pick_file()
 }
 
@@ -9640,16 +9643,18 @@ impl SifraApp {
         Self::settings_group(ui, |ui| {
             ui.label(theme::heading("Sifra Password Manager", 17.0));
             ui.label(concat!("Version ", env!("CARGO_PKG_VERSION"), " · Source-available"));
+            ui.hyperlink_to("Sifra website", "https://sifra.0x7f.it/");
             ui.hyperlink_to("Apache License 2.0 with Commons Clause v1.0", "https://github.com/emanuelelongo/sifra/blob/main/LICENSE");
             ui.hyperlink_to("Source code", "https://github.com/emanuelelongo/sifra");
         });
         Self::settings_group(ui, |ui| {
             Self::settings_section_title(ui, "Apps & extensions", None);
-            ui.hyperlink_to("iPhone & iPad app", "https://github.com/emanuelelongo/sifra/tree/main/app/ios");
-            ui.hyperlink_to("Android app", "https://github.com/emanuelelongo/sifra/tree/main/app/android");
-            ui.hyperlink_to("iOS Password AutoFill extension", "https://github.com/emanuelelongo/sifra/tree/main/app/ios/SifraAutoFill");
-            ui.hyperlink_to("Chrome & Brave extension", "https://github.com/emanuelelongo/sifra/tree/main/app/chrome");
-            ui.hyperlink_to("Firefox extension", "https://github.com/emanuelelongo/sifra/tree/main/app/firefox");
+            ui.hyperlink_to("Desktop app", "https://github.com/emanuelelongo/sifra/releases/latest");
+            ui.hyperlink_to("iPhone & iPad app (TestFlight)", "https://testflight.apple.com/join/2zebeyUk");
+            ui.hyperlink_to("Android app (APK)", "https://github.com/emanuelelongo/sifra/releases/latest/download/Sifra-Android-arm64-debug.apk");
+            ui.hyperlink_to("Chrome & Brave extension", "https://github.com/emanuelelongo/sifra/releases/latest/download/Sifra-Chrome-Extension.zip");
+            ui.hyperlink_to("Firefox extension", "https://github.com/emanuelelongo/sifra/releases/latest/download/Sifra-Firefox-Extension.zip");
+            ui.hyperlink_to("Browser extension setup", "https://sifra.0x7f.it/guide/sign-in/#browser-extensions");
         });
         Self::settings_group(ui, |ui| {
             Self::settings_section_title(ui, "Security algorithms", None);
@@ -10529,21 +10534,11 @@ impl SifraApp {
             }
         });
         ui.add_enabled_ui(!busy, |ui| {
-            if button_with_icon(ui, "Import vault", Some(Icon::ArrowRight), ButtonTone::Secondary) {
-                let source = if HAS_NATIVE_PICKER { pick_import_file() } else { Some(PathBuf::new()) };
-                if let Some(source) = source {
-                    let name = source.file_stem().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-                    self.settings_tab = SettingsTab::Vault;
-                    self.settings.clear_vault_forms();
-                    self.settings.vault_error = None;
-                    self.settings.vault_notice = None;
-                    self.settings.vault_form = Some(ManagedVaultForm {
-                        create: true,
-                        import_source: Some(storage::pretty_path(&source)),
-                        name,
-                        ..Default::default()
-                    });
-                }
+            if button_with_icon(ui, "Import from another password manager", Some(Icon::ArrowRight), ButtonTone::Secondary) {
+                self.settings.clear_vault_forms();
+                self.settings.vault_error = None;
+                self.settings.vault_notice = None;
+                self.settings.showing_import_formats = true;
             }
         });
     }
@@ -10883,6 +10878,43 @@ impl SifraApp {
     }
 
     fn settings_vault_forms(&mut self, ui: &mut egui::Ui) {
+        if self.settings.showing_import_formats {
+            let modal = form_modal(ui.ctx(), "entry-import-formats").show(ui.ctx(), |ui| {
+                set_form_width(ui, 460.0);
+                let cancel = form_header(ui, "Import passwords", "Cancel", true);
+                ui.label("Export an unencrypted file from your password manager in one of these formats. Sifra will import its entries into a new vault.");
+                ui.label(theme::heading("Supported formats", 16.0));
+                for format in [
+                    "1Password (.1pux)", "Bitwarden (JSON)", "Apple Passwords (CSV)",
+                    "NordPass (CSV)", "Keeper (JSON)", "Proton Pass (ZIP or CSV)",
+                    "LastPass (CSV)", "Enpass (JSON)", "Password Safe (CSV)", "Sifra (JSON export)",
+                ] {
+                    ui.label(format);
+                }
+                let label = if HAS_NATIVE_PICKER { "Choose export file" } else { "Continue" };
+                let proceed = form_actions(ui, |ui| {
+                    button_with_icon(ui, label, Some(Icon::Folder), ButtonTone::Primary)
+                });
+                (cancel, proceed)
+            });
+            let (cancel, proceed) = modal.inner;
+            if cancel || modal.should_close() {
+                self.settings.showing_import_formats = false;
+            } else if proceed {
+                let source = if HAS_NATIVE_PICKER { pick_import_file() } else { Some(PathBuf::new()) };
+                if let Some(source) = source {
+                    self.settings.showing_import_formats = false;
+                    let name = source.file_stem().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+                    self.settings.vault_form = Some(ManagedVaultForm {
+                        create: true,
+                        import_source: Some(storage::pretty_path(&source)),
+                        name,
+                        ..Default::default()
+                    });
+                }
+            }
+            return;
+        }
         let mut submitted = false;
         self.draw_cloud_open_form(ui, false);
         if self.settings.vault_form.as_ref().is_some_and(|form| form.create && form.import_source.is_none()) {
@@ -10929,7 +10961,7 @@ impl SifraApp {
         let mut actions = Vec::new();
         if let Some(form) = &mut self.settings.vault_form {
             if let Some(source) = &mut form.import_source {
-                settings_text(ui, "JSON or CSV export path", source, "import-source", false);
+                settings_text(ui, "Export file path", source, "import-source", false);
                 settings_text(ui, "Vault name", &mut form.name, "import-vault-name", false);
             }
             let path_label = if form.import_source.is_some() { "Vault file path (optional)" } else { "Vault file path" };

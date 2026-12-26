@@ -843,7 +843,8 @@ final class VaultStore: ObservableObject {
         objectWillChange.send()
     }
 
-    func create(name: String, password: String, words: String, useKeychain: Bool = false) async -> Bool {
+    func create(name: String, password: String, words: String, useKeychain: Bool = false,
+                received: ReceivedCredentials? = nil) async -> Bool {
         guard !creatingOrRestoringProtection else { return false }
         creatingOrRestoringProtection = true
         defer { creatingOrRestoringProtection = false }
@@ -855,11 +856,18 @@ final class VaultStore: ObservableObject {
                 let key = try await keychainKey()
                 try Task.checkCancellation()
                 guard isLocked else { throw SifraError("Sifra is already unlocked.") }
+                func createWithKey() throws {
+                    if let received {
+                        try SifraCore.createFromEntries(path: url.path, words: words, entries: received.entries, key: key)
+                    } else {
+                        try SifraCore.create(path: url.path, deviceKey: key, words: words)
+                    }
+                }
                 if let deviceID, !useKeychain {
                     guard password.count >= 8, !password.utf8.contains(0) else {
                         throw SifraError("Use at least 8 characters for the master password.")
                     }
-                    try SifraCore.create(path: url.path, deviceKey: key, words: words)
+                    try createWithKey()
                     do {
                         try installMasterPassword(password, replacing: key, itemID: deviceID)
                     } catch {
@@ -871,12 +879,15 @@ final class VaultStore: ObservableObject {
                     }
                     try finishOpeningVault(at: url, access: nil, key: archiveKey, password: password)
                 } else {
-                    try SifraCore.create(path: url.path, deviceKey: key, words: words)
+                    try createWithKey()
                     try finishOpeningVault(at: url, access: nil, key: key, password: "")
                 }
                 return true
             }
-            if let error = SifraCore.create(path: url.path, password: password, words: words) {
+            if let received {
+                guard !password.utf8.contains(0) else { throw SifraError("Enter a valid master password.") }
+                try SifraCore.createFromEntries(path: url.path, words: words, entries: received.entries, password: password)
+            } else if let error = SifraCore.create(path: url.path, password: password, words: words) {
                 throw SifraError(error)
             }
             try finishOpeningVault(at: url, access: nil, key: nil, password: password)
@@ -895,7 +906,8 @@ final class VaultStore: ObservableObject {
         let websiteOrigins: Set<String>
     }
 
-    func registerVault(name: String, existingURL: URL?, importURL: URL? = nil, password: String, words: String = "",
+    func registerVault(name: String, existingURL: URL?, importURL: URL? = nil, received: ReceivedCredentials? = nil,
+                       password: String, words: String = "",
                        onOpened: ((SifraCore.Session) -> Void)? = nil) throws -> EntryImportResult? {
         guard let archiveKey, !isLocked else { throw SifraError("Unlock Sifra before linking another vault.") }
         guard !password.utf8.contains(0) else { throw SifraError("Enter a valid vault password.") }
@@ -904,7 +916,10 @@ final class VaultStore: ObservableObject {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let creating = existingURL == nil
         var importReport: [String]?
-        if creating {
+        if let received, creating {
+            try SifraCore.createFromEntries(path: url.path, words: words, entries: received.entries, key: archiveKey)
+            importReport = received.report
+        } else if creating {
             let sourceScoped = importURL?.startAccessingSecurityScopedResource() ?? false
             defer { if sourceScoped { importURL?.stopAccessingSecurityScopedResource() } }
             let report = try SifraCore.createRegistered(path: url.path, using: archiveKey, importPath: importURL?.path, words: words)

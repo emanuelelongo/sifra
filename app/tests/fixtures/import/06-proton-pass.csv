@@ -1,0 +1,4 @@
+type,name,url,email,username,password,note,totp,createTime,modifyTime,vault
+login,Caffè demo,https://login.example.test,alice@example.test,alice@example.test,"demo, ""password""&","Nota dimostrativa, con virgola.
+Seconda riga.",otpauth://totp/Demo:alice?secret=JBSWY3DPEHPK3PXP&issuer=Demo&digits=6&period=30,1700000000,1700000000,Demo
+creditCard,Demo card,,,,,"{""cardholderName"": ""Alice Demo"", ""number"": ""4111111111111111"", ""verificationNumber"": ""123""}",,1700000000,1700000000,Demo

@@ -6,6 +6,9 @@ import Vision
 import UniformTypeIdentifiers
 
 private let vaultDeletionMessage = "This permanently deletes the local vault file. Any separate cloud sync copies are kept."
+private let entryImportTypes = [
+    UTType.json, .commaSeparatedText, .zip, UTType(filenameExtension: "1pux")
+].compactMap { $0 }
 
 private extension RecentVault {
     var settingsURL: URL? {
@@ -320,6 +323,7 @@ private struct VaultSettingsView: View {
     private enum ManagedVaultForm {
         case create
         case link(URL)
+        case importFormats
         case importEntries(URL)
         case open
     }
@@ -436,12 +440,6 @@ private struct VaultSettingsView: View {
 
     private var settingsForms: some View {
         settingsNavigation
-            .fileImporter(isPresented: $choosingManagedFile, allowedContentTypes: [.json, .commaSeparatedText]) { result in
-                switch result {
-                case .success(let url): managedForm = .importEntries(url)
-                case .failure(let failure): error = failure.localizedDescription
-                }
-            }
             .sifraSheet(isPresented: Binding(
                 get: { managedForm != nil },
                 set: { if !$0 { managedForm = nil } }
@@ -456,6 +454,8 @@ private struct VaultSettingsView: View {
                         ManagedVaultSheet(defaultName: url.lastPathComponent, existingURL: url)
                             .environmentObject(owner)
                             .crtSheetDetents()
+                    case .importFormats:
+                        importFormats
                     case .importEntries(let url):
                         ManagedVaultSheet(defaultName: url.deletingPathExtension().lastPathComponent, existingURL: nil, importURL: url)
                             .environmentObject(owner)
@@ -483,6 +483,44 @@ private struct VaultSettingsView: View {
             } onCancellation: {
                 fileExport = nil
             }
+    }
+
+    private var importFormats: some View {
+        VaultSheetLayout(alignment: .top) {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Export an unencrypted file from your password manager in one of these formats. Sifra will import its entries into a new vault.")
+                SifraCard {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Supported formats")
+                            .sifraFont(.headline)
+                            .accessibilityAddTraits(.isHeader)
+                        Text("1Password (.1pux)")
+                        Text("Bitwarden (JSON)")
+                        Text("Apple Passwords (CSV)")
+                        Text("NordPass (CSV)")
+                        Text("Keeper (JSON)")
+                        Text("Proton Pass (ZIP or CSV)")
+                        Text("LastPass (CSV)")
+                        Text("Enpass (JSON)")
+                        Text("Password Safe (CSV)")
+                        Text("Sifra (JSON export)")
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                PrimaryButton(title: "Choose export file", icon: "folder") { choosingManagedFile = true }
+            }
+        }
+        .panelHeader("Import passwords") {
+            PanelHeaderButton("Cancel") { managedForm = nil }
+        }
+        .fileImporter(isPresented: $choosingManagedFile, allowedContentTypes: entryImportTypes) { result in
+            switch result {
+            case .success(let url): managedForm = .importEntries(url)
+            case .failure(let failure):
+                managedForm = nil
+                error = failure.localizedDescription
+            }
+        }
     }
 
     private var settingsNavigation: some View {
@@ -655,7 +693,9 @@ private struct VaultSettingsView: View {
                     .disabled(preparingCloudSetup || store.cloudBusy || store.cloudConflict != nil)
             }
             settingsAction("Open vault", icon: "folder") { managedForm = .open }
-            settingsAction("Import vault", icon: "square.and.arrow.down") { choosingManagedFile = true }
+            settingsAction("Import from another password manager", icon: "square.and.arrow.down") {
+                managedForm = .importFormats
+            }
         }
     }
 
@@ -1145,6 +1185,7 @@ private struct SifraAboutContent: View {
                         .accessibilityAddTraits(.isHeader)
                     Text(version)
                     Text("Source-available")
+                    Link("Sifra website", destination: URL(string: "https://sifra.0x7f.it/")!)
                     Link("Apache License 2.0 with Commons Clause v1.0", destination: URL(string: "\(repository)/blob/main/LICENSE")!)
                     Link("Source code", destination: URL(string: repository)!)
                 }
@@ -1155,11 +1196,13 @@ private struct SifraAboutContent: View {
                     Text("Apps & extensions")
                         .sifraFont(.headline)
                         .accessibilityAddTraits(.isHeader)
-                    Link("Desktop app", destination: URL(string: "\(repository)#build-and-test")!)
-                    Link("Android app", destination: URL(string: "\(repository)/tree/main/app/android")!)
-                    Link("iOS Password AutoFill extension", destination: URL(string: "\(repository)/tree/main/app/ios/SifraAutoFill")!)
-                    Link("Chrome & Brave extension", destination: URL(string: "\(repository)/tree/main/app/chrome")!)
-                    Link("Firefox extension", destination: URL(string: "\(repository)/tree/main/app/firefox")!)
+                    Link("Desktop app", destination: URL(string: "\(repository)/releases/latest")!)
+                    Link("iPhone & iPad app (TestFlight)", destination: URL(string: "https://testflight.apple.com/join/2zebeyUk")!)
+                    Link("Android app (APK)", destination: URL(string: "\(repository)/releases/latest/download/Sifra-Android-arm64-debug.apk")!)
+                    Link("Chrome & Brave extension", destination: URL(string: "\(repository)/releases/latest/download/Sifra-Chrome-Extension.zip")!)
+                    Link("Firefox extension", destination: URL(string: "\(repository)/releases/latest/download/Sifra-Firefox-Extension.zip")!)
+                    Link("Browser extension setup", destination: URL(string: "https://sifra.0x7f.it/guide/sign-in/#browser-extensions")!)
+                    Link("Set up Password AutoFill", destination: URL(string: "https://sifra.0x7f.it/guide/sign-in/#set-up-password-autofill-on-iphone-or-ipad")!)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -2841,7 +2884,7 @@ private struct MasterPasswordSheet: View {
     }
 }
 
-private struct ManagedVaultSheet: View {
+struct ManagedVaultSheet: View {
     @Environment(\.crtAppearance) private var appearance
     @EnvironmentObject private var store: VaultStore
     @Environment(\.dismiss) private var dismiss
@@ -2854,20 +2897,27 @@ private struct ManagedVaultSheet: View {
     @State private var imported: VaultStore.EntryImportResult?
     let existingURL: URL?
     let importURL: URL?
+    let received: ReceivedCredentials?
+    private var importing: Bool { importURL != nil || received != nil }
 
     private var canSave: Bool {
         existingURL != nil || !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    init(defaultName: String, existingURL: URL?, importURL: URL? = nil) {
+    init(defaultName: String, existingURL: URL?, importURL: URL? = nil, received: ReceivedCredentials? = nil) {
         _name = State(initialValue: defaultName)
         self.existingURL = existingURL
         self.importURL = importURL
+        self.received = received
     }
 
     var body: some View {
         VaultSheetLayout(alignment: .top) {
             VStack(alignment: .leading, spacing: 16) {
+                if let received {
+                    Text("Import \(received.entries.count) \(received.entries.count == 1 ? "item" : "items") into a new vault.")
+                    if received.skipped > 0 { Text(received.skipMessage).foregroundStyle(appearance.dim) }
+                }
                 if let existingURL {
                     Text(name)
                         .sifraFont(.title2, emphasis: true)
@@ -2891,14 +2941,14 @@ private struct ManagedVaultSheet: View {
                 if let error {
                     Text(error).sifraFont(.footnote).foregroundStyle(SifraTheme.red)
                 }
-                PrimaryButton(title: existingURL == nil && newWords.isEmpty ? "Continue" : importURL != nil ? "Import vault" : existingURL == nil ? "Create vault" : "Open",
-                              icon: importURL != nil ? "square.and.arrow.down" : existingURL == nil ? "plus" : "lock.open",
+                PrimaryButton(title: existingURL == nil && newWords.isEmpty ? "Continue" : importing ? "Import vault" : existingURL == nil ? "Create vault" : "Open",
+                              icon: importing ? "square.and.arrow.down" : existingURL == nil ? "plus" : "lock.open",
                               action: save)
                     .disabled(!canSave || (!newWords.isEmpty && !savedWords))
                     .opacity(canSave ? 1 : 0.45)
             }
         }
-        .panelHeader(importURL != nil ? "Import vault" : existingURL == nil ? "Create vault" : "Open vault") {
+        .panelHeader(importing ? "Import vault" : existingURL == nil ? "Create vault" : "Open vault") {
             PanelHeaderButton("Cancel") { dismiss() }
         }
         .onChange(of: password) { error = nil }
@@ -2956,7 +3006,8 @@ private struct ManagedVaultSheet: View {
                 }
                 guard savedWords else { return }
             }
-            if let result = try store.registerVault(name: name, existingURL: existingURL, importURL: importURL, password: password, words: newWords) {
+            if let result = try store.registerVault(name: name, existingURL: existingURL, importURL: importURL,
+                                                  received: received, password: password, words: newWords) {
                 imported = result
             } else {
                 dismiss()

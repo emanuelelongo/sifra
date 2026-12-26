@@ -1,0 +1,136 @@
+{
+  "encrypted": false,
+  "folders": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "name": "Demo"
+    }
+  ],
+  "items": [
+    {
+      "passwordHistory": null,
+      "revisionDate": "2023-11-14T22:13:20.000Z",
+      "creationDate": "2023-11-14T22:13:20.000Z",
+      "deletedDate": null,
+      "id": "00000000-0000-4000-8000-000000000002",
+      "organizationId": null,
+      "folderId": "00000000-0000-4000-8000-000000000001",
+      "type": 3,
+      "reprompt": 0,
+      "name": "Demo card",
+      "notes": "Nota dimostrativa, con virgola.\nSeconda riga.",
+      "favorite": false,
+      "card": {
+        "cardholderName": "Alice Demo",
+        "brand": null,
+        "number": "4111111111111111",
+        "expMonth": "",
+        "expYear": "",
+        "code": "123"
+      },
+      "collectionIds": [
+        null
+      ]
+    },
+    {
+      "passwordHistory": null,
+      "revisionDate": "2023-11-14T22:13:20.000Z",
+      "creationDate": "2023-11-14T22:13:20.000Z",
+      "deletedDate": null,
+      "id": "00000000-0000-4000-8000-000000000003",
+      "organizationId": null,
+      "folderId": "00000000-0000-4000-8000-000000000001",
+      "type": 2,
+      "reprompt": 0,
+      "name": "Demo note",
+      "notes": "Nota dimostrativa, con virgola.\nSeconda riga.",
+      "favorite": false,
+      "secureNote": {
+        "type": 0
+      },
+      "collectionIds": null
+    },
+    {
+      "passwordHistory": null,
+      "revisionDate": "2023-11-14T22:13:20.000Z",
+      "creationDate": "2023-11-14T22:13:20.000Z",
+      "deletedDate": null,
+      "id": "00000000-0000-4000-8000-000000000004",
+      "organizationId": null,
+      "folderId": "00000000-0000-4000-8000-000000000001",
+      "type": 4,
+      "reprompt": 1,
+      "name": "Demo identity",
+      "notes": "Nota dimostrativa, con virgola.\nSeconda riga.",
+      "favorite": false,
+      "identity": {
+        "title": "",
+        "firstName": "",
+        "middleName": "",
+        "lastName": "",
+        "address1": "",
+        "address2": null,
+        "address3": null,
+        "city": "",
+        "state": "",
+        "postalCode": "",
+        "country": "",
+        "company": "",
+        "email": "",
+        "phone": "",
+        "ssn": "",
+        "username": "",
+        "passportNumber": "",
+        "licenseNumber": ""
+      },
+      "collectionIds": null
+    },
+    {
+      "passwordHistory": null,
+      "revisionDate": "2023-11-14T22:13:20.000Z",
+      "creationDate": "2023-11-14T22:13:20.000Z",
+      "deletedDate": null,
+      "id": "00000000-0000-4000-8000-000000000005",
+      "organizationId": null,
+      "folderId": "00000000-0000-4000-8000-000000000001",
+      "type": 1,
+      "reprompt": 1,
+      "name": "Caffè demo",
+      "notes": "Nota dimostrativa, con virgola.\nSeconda riga.",
+      "favorite": true,
+      "fields": [
+        {
+          "name": "Project",
+          "value": "Example",
+          "type": 0,
+          "linkedId": null
+        }
+      ],
+      "login": {
+        "uris": [
+          {
+            "uri": "https://login.example.test",
+            "match": null
+          },
+          {
+            "uri": "https://accounts.example.test",
+            "match": null
+          },
+          {
+            "uri": "https://excluded.example.test",
+            "match": 5
+          }
+        ],
+        "username": "alice@example.test",
+        "password": "demo, \"password\"&",
+        "totp": "otpauth://totp/Demo:alice?secret=JBSWY3DPEHPK3PXP&issuer=Demo&digits=6&period=30",
+        "fido2Credentials": [
+          {
+            "credentialId": "unsupported-demo-passkey"
+          }
+        ]
+      },
+      "collectionIds": null
+    }
+  ]
+}

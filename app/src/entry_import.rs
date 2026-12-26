@@ -3,14 +3,23 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
-use std::io::{BufReader, Read};
+use std::io::{BufReader, Cursor, Read, Seek};
 use std::path::Path;
 use zeroize::Zeroizing;
 
-#[path = "entry_import/password_safe.rs"]
-mod password_safe;
+#[path = "entry_import/csv_exports.rs"]
+mod csv_exports;
+#[path = "entry_import/onepassword.rs"]
+mod onepassword;
+#[path = "entry_import/bitwarden.rs"]
+mod bitwarden;
+#[path = "entry_import/keeper.rs"]
+mod keeper;
+#[path = "entry_import/proton_pass.rs"]
+mod proton_pass;
 
 const SIFRA_BACKUP: &str = "sifra-json-v1";
+pub(crate) const IMPORT_LIMIT: u64 = 64 * 1024 * 1024;
 
 #[derive(Deserialize, Serialize)]
 struct SifraBackup<T> {
@@ -33,6 +42,7 @@ pub struct ImportSummary {
     pub custom_icons: usize,
     pub history: usize,
     pub unconfigured_codes: usize,
+    pub passkeys: usize,
 }
 
 impl ImportSummary {
@@ -47,6 +57,7 @@ impl ImportSummary {
             (self.attachments, "attachment", "attachments"),
             (self.custom_icons, "custom icon", "custom icons"),
             (self.history, "password history record", "password history records"),
+            (self.passkeys, "passkey", "passkeys"),
         ] {
             if count > 0 {
                 lines.push(format!("Skipped {count} {}.", if count == 1 { singular } else { plural }));
@@ -69,23 +80,60 @@ pub fn read(path: &Path) -> Result<(Vault, ImportSummary), String> {
     if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("json")) {
         return parse_json(BufReader::new(input));
     }
+    if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("1pux") || ext.eq_ignore_ascii_case("zip")) {
+        return parse_archive(input);
+    }
     parse(input)
 }
 
 pub(crate) fn parse(input: impl Read) -> Result<(Vault, ImportSummary), String> {
-    const LIMIT: usize = 64 * 1024 * 1024;
     let mut buffer = Zeroizing::new(Vec::new());
-    input.take(LIMIT as u64 + 1).read_to_end(&mut buffer)
+    input.take(IMPORT_LIMIT + 1).read_to_end(&mut buffer)
         .map_err(|_| "Could not read the export file.")?;
-    if buffer.len() > LIMIT {
+    if buffer.len() as u64 > IMPORT_LIMIT {
         return Err("The file exceeds 64 MiB.".into());
+    }
+    if buffer.starts_with(b"PK\x03\x04") || buffer.starts_with(b"PK\x05\x06") {
+        return parse_archive(Cursor::new(buffer.as_slice()));
     }
     let bytes = buffer.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&buffer);
     match bytes.iter().find(|byte| !byte.is_ascii_whitespace()) {
         Some(b'{' | b'[') => parse_json(bytes),
-        Some(_) => password_safe::parse(bytes),
+        Some(_) => csv_exports::parse(bytes),
         None => Err("The export file is empty.".into()),
     }
+}
+
+fn parse_archive(input: impl Read + Seek) -> Result<(Vault, ImportSummary), String> {
+    let archive = zip::ZipArchive::new(input).map_err(|_| "Could not open the export archive.")?;
+    if archive.index_for_name("export.attributes").is_some() {
+        onepassword::parse_archive(archive)
+    } else if archive.index_for_name("Proton Pass/data.json").is_some()
+        || archive.index_for_name("data.json").is_some()
+    {
+        proton_pass::parse_archive(archive)
+    } else if archive.index_for_name("Proton Pass/data.pgp").is_some() {
+        Err("Export an unencrypted Proton Pass ZIP file.".into())
+    } else {
+        Err("This export archive format is not supported.".into())
+    }
+}
+
+fn read_archive_data(
+    archive: &mut zip::ZipArchive<impl Read + Seek>,
+    name: &str,
+) -> Result<Zeroizing<Vec<u8>>, String> {
+    let data = archive.by_name(name).map_err(|_| "The archive does not contain export data.")?;
+    if data.size() > IMPORT_LIMIT {
+        return Err("The export data exceeds 64 MiB.".into());
+    }
+    let mut buffer = Zeroizing::new(Vec::new());
+    data.take(IMPORT_LIMIT + 1).read_to_end(&mut buffer)
+        .map_err(|_| "Could not read the export data.")?;
+    if buffer.len() as u64 > IMPORT_LIMIT {
+        return Err("The export data exceeds 64 MiB.".into());
+    }
+    Ok(buffer)
 }
 
 fn parse_json(input: impl Read) -> Result<(Vault, ImportSummary), String> {
@@ -97,6 +145,12 @@ fn parse_json(input: impl Read) -> Result<(Vault, ImportSummary), String> {
         let entries = backup.entries.len();
         return Ok((Vault { entries: backup.entries, ..Vault::empty() }, ImportSummary { entries, ..Default::default() }));
     }
+    if bitwarden::matches(&document) {
+        return bitwarden::parse(document);
+    }
+    if keeper::matches(&document) {
+        return keeper::parse(document);
+    }
     if !is_enpass(&document) {
         return Err("This JSON export format is not supported.".into());
     }
@@ -106,22 +160,72 @@ fn parse_json(input: impl Read) -> Result<(Vault, ImportSummary), String> {
     Ok(export.convert())
 }
 
+fn new_imported_entry(title: &str) -> Entry {
+    let mut entry = Entry::blank();
+    entry.title = if title.trim().is_empty() { "Untitled" } else { title }.into();
+    entry.sections = vec![Section::new("")];
+    entry
+}
+
+fn add_imported_field(entry: &mut Entry, label: &str, value: &str, kind: FieldKind) {
+    if value.is_empty() {
+        return;
+    }
+    if kind == FieldKind::Url && entry.all_fields().any(|field| field.kind == kind && field.value == value) {
+        return;
+    }
+    let field = Field::new(if label.is_empty() { Field::DEFAULT_LABEL } else { label }, value, kind);
+    if kind == FieldKind::OneTimeCode && entry.sections[0].fields.iter().any(|field| field.kind == kind) {
+        let mut section = Section::new("One-time code");
+        section.fields.push(field);
+        entry.sections.push(section);
+    } else {
+        entry.sections[0].fields.push(field);
+    }
+}
+
+fn add_imported_otp(entry: &mut Entry, label: &str, value: &str, summary: &mut ImportSummary) {
+    if !value.is_empty() {
+        if let Some(config) = imported_totp(value) {
+            add_imported_field(entry, label, &config.encode(), FieldKind::OneTimeCode);
+        } else {
+            summary.unconfigured_codes += 1;
+            add_imported_field(entry, label, value, FieldKind::Secret);
+        }
+    }
+}
+
+fn add_json_field(entry: &mut Entry, label: &str, value: &Value, kind: FieldKind) {
+    match value {
+        Value::Null => {}
+        Value::String(value) => add_imported_field(entry, label, value, kind),
+        Value::Array(values) => {
+            for value in values {
+                add_json_field(entry, label, value, kind);
+            }
+        }
+        Value::Object(object) if object.is_empty() => {}
+        value => add_imported_field(entry, label, &value.to_string(), kind),
+    }
+}
+
 fn is_enpass(document: &Value) -> bool {
     let Some(items) = document.get("items").and_then(Value::as_array) else {
         return false;
     };
-    document.get("folders").is_some_and(Value::is_array)
-        && (document.get("custom_icons").is_some_and(Value::is_array)
-            || items.iter().any(|item| {
-                item.get("uuid").is_some()
-                    && item.get("fields").is_some()
-                    && item.get("category").is_some()
-            }))
+    (document.get("folders").is_some_and(Value::is_array)
+        && document.get("custom_icons").is_some_and(Value::is_array))
+        || items.iter().any(|item| {
+            item.get("uuid").is_some_and(Value::is_string)
+                && item.get("fields").is_some_and(Value::is_array)
+                && item.get("category").is_some_and(Value::is_string)
+        })
 }
 
 #[derive(Deserialize)]
 struct EnpassExport {
     items: Vec<EnpassItem>,
+    #[serde(default)]
     folders: Vec<EnpassFolder>,
     #[serde(default)]
     custom_icons: Vec<serde::de::IgnoredAny>,
@@ -339,6 +443,52 @@ mod tests {
     use super::*;
 
     #[test]
+    fn imports_the_new_password_manager_fixtures() {
+        let fixtures: &[(&str, &[u8], bool, bool)] = &[
+            ("Bitwarden", include_bytes!("../tests/fixtures/import/02-bitwarden.json"), true, true),
+            ("Apple Passwords", include_bytes!("../tests/fixtures/import/03-apple-passwords.csv"), true, false),
+            ("NordPass", include_bytes!("../tests/fixtures/import/04-nordpass.csv"), false, true),
+            ("Keeper", include_bytes!("../tests/fixtures/import/05-keeper.json"), true, true),
+            ("Proton Pass ZIP", include_bytes!("../tests/fixtures/import/06-proton-pass.zip"), true, true),
+            ("Proton Pass CSV", include_bytes!("../tests/fixtures/import/06-proton-pass.csv"), true, true),
+            ("LastPass", include_bytes!("../tests/fixtures/import/07-lastpass.csv"), false, true),
+        ];
+        for &(name, input, has_otp, has_tag) in fixtures {
+            let (vault, summary) = parse(input).unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(summary.entries, vault.entries.len(), "{name}");
+            let entry = vault.entries.iter().find(|entry| entry.title == "Caffè demo").expect(name);
+            assert_eq!(entry.main_website(), Some("https://login.example.test"), "{name}");
+            assert!(entry.all_fields().any(|field| field.kind == FieldKind::Password && field.value == "demo, \"password\"&"), "{name}");
+            assert!(entry.all_fields().any(|field| field.kind == FieldKind::Multiline && field.value.ends_with("\nSeconda riga.")), "{name}");
+            assert_eq!(entry.tags.iter().any(|tag| tag == "Demo"), has_tag, "{name}");
+            assert_eq!(entry.all_fields().any(|field| field.kind == FieldKind::OneTimeCode), has_otp, "{name}");
+            assert!(entry.validate_totp().is_ok(), "{name}");
+            match name {
+                "Bitwarden" => {
+                    assert_eq!(summary.passkeys, 1);
+                    assert!(entry.all_fields().any(|field| field.kind == FieldKind::Text && field.value == "https://excluded.example.test"));
+                    assert!(entry.favorite);
+                }
+                "NordPass" => {
+                    assert_eq!(summary.entries, 2);
+                    assert!(vault.entries.iter().find(|entry| entry.title == "Demo card").unwrap()
+                        .all_fields().any(|field| field.label == "PIN" && field.kind == FieldKind::Secret));
+                }
+                "LastPass" => assert!(entry.favorite),
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_encrypted_exports_without_disclosing_the_payload() {
+        let Err(error) = parse(br#"{"encrypted":true,"data":"private ciphertext"}"#.as_slice()) else {
+            panic!("accepted an encrypted Bitwarden file");
+        };
+        assert_eq!(error, "Export an unencrypted Bitwarden JSON file.");
+    }
+
+    #[test]
     fn imports_password_safe_csv_with_quoted_fields_and_authenticator_settings() {
         let input = concat!(
             "\u{feff}Titolo;Categoria;Nome utente;Password;Website;Commenti;Favorite;TOTP;Recovery PIN\r\n",
@@ -386,6 +536,39 @@ mod tests {
         assert_eq!(restored.entries, original.entries);
         assert_eq!(summary.entries, original.entries.len());
         assert_ne!(restored.vault_id, original.vault_id);
+    }
+
+    #[test]
+    fn imports_enpass_sample() {
+        let input = include_bytes!("../tests/fixtures/import/08-enpass.json");
+        let (vault, summary) = parse(input.as_slice()).unwrap();
+        assert_eq!(summary.entries, 1);
+        assert_eq!(summary.attachments, 0);
+        let entry = &vault.entries[0];
+        assert_eq!(entry.title, "Caffè demo");
+        assert_eq!(entry.tags, ["Demo"]);
+        assert!(entry.favorite);
+        assert!(entry.all_fields().any(|field| {
+            field.kind == FieldKind::Multiline && field.value == "Nota dimostrativa, con virgola.\nSeconda riga."
+        }));
+        assert!(entry.all_fields().any(|field| field.kind == FieldKind::OneTimeCode));
+        assert!(entry.validate_totp().is_ok());
+    }
+
+    #[test]
+    fn imports_enpass_desktop_export_without_folders() {
+        let input = include_bytes!("../tests/fixtures/import/08-enpass-native.json");
+        let (vault, summary) = parse(input.as_slice()).unwrap();
+        assert_eq!(summary.entries, 1);
+        assert_eq!(summary.attachments, 0);
+        let entry = &vault.entries[0];
+        assert_eq!(entry.title, "Sifra Export Sample");
+        assert!(entry.tags.is_empty());
+        assert!(entry.all_fields().any(|field| {
+            field.kind == FieldKind::Url && field.value == "https://login.example.test"
+        }));
+        assert!(entry.all_fields().any(|field| field.kind == FieldKind::OneTimeCode));
+        assert!(entry.validate_totp().is_ok());
     }
 
     #[test]

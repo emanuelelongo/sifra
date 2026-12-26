@@ -373,6 +373,31 @@ final class SifraCore {
         return sessionResult(pointer)
     }
 
+    static func createFromEntries(path: String, words: String, entries: [Entry], key: Data? = nil,
+                                  password: String = "") throws {
+        _ = localKeys
+        let json = try SifraJSON.encoder.encode(entries)
+        func create(keyBytes: UnsafeRawBufferPointer?) -> UnsafeMutablePointer<CChar>? {
+            path.withCString { path in
+                words.withCString { words in
+                    password.withCString { password in
+                        json.withUnsafeBytes { bytes in
+                            sifra_create_from_entries(path, words, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count,
+                                                      keyBytes?.bindMemory(to: UInt8.self).baseAddress, keyBytes?.count ?? 0,
+                                                      password)
+                        }
+                    }
+                }
+            }
+        }
+        let raw: UnsafeMutablePointer<CChar>?
+        if let key { raw = key.withUnsafeBytes { create(keyBytes: $0) } }
+        else { raw = create(keyBytes: nil) }
+        guard let raw else { throw SifraError("Could not import the transferred credentials.") }
+        defer { sifra_string_free(raw) }
+        _ = try decode(raw, as: Bool.self).get()
+    }
+
     static func createRegistered(path: String, using key: Data, importPath: String?, words: String) throws -> [String] {
         _ = localKeys
         let raw = key.withUnsafeBytes { bytes in

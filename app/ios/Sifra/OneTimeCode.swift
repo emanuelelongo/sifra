@@ -2,13 +2,13 @@ import AVFoundation
 import SwiftUI
 import VisionKit
 
-private enum TotpAlgorithm: String, Codable, CaseIterable {
+enum TotpAlgorithm: String, Codable, CaseIterable {
     case SHA1, SHA256, SHA512
 
     var label: String { "SHA-" + rawValue.dropFirst(3) }
 }
 
-private struct TotpConfiguration: Codable {
+struct TotpConfiguration: Codable {
     var secret = ""
     var algorithm = TotpAlgorithm.SHA1
     var digits = 6

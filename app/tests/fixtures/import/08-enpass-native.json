@@ -1,0 +1,127 @@
+{
+  "items": [
+    {
+      "archived": 0,
+      "auto_submit": 1,
+      "category": "login",
+      "category_name": "Login",
+      "createdAt": 1798281081,
+      "favorite": 0,
+      "field_updated_at": 1798281081,
+      "fields": [
+        {
+          "deleted": 0,
+          "label": "Username",
+          "order": 1,
+          "sensitive": 0,
+          "type": "username",
+          "uid": 10,
+          "updated_at": 1798281081,
+          "value": "alice@example.test",
+          "value_updated_at": 1798281081
+        },
+        {
+          "deleted": 0,
+          "label": "E-mail",
+          "order": 2,
+          "sensitive": 0,
+          "type": "email",
+          "uid": 12,
+          "updated_at": 1798281081,
+          "value": "",
+          "value_updated_at": 1798281081
+        },
+        {
+          "deleted": 0,
+          "label": "Password",
+          "order": 3,
+          "sensitive": 1,
+          "type": "password",
+          "uid": 11,
+          "updated_at": 1798281081,
+          "value": "demo-password-only!42",
+          "value_updated_at": 1798281081
+        },
+        {
+          "deleted": 0,
+          "label": "Website",
+          "order": 4,
+          "sensitive": 0,
+          "type": "url",
+          "uid": 13,
+          "updated_at": 1798281081,
+          "value": "https://login.example.test",
+          "value_updated_at": 1798281081
+        },
+        {
+          "deleted": 0,
+          "label": "ADDITIONAL DETAILS",
+          "order": 5,
+          "sensitive": 0,
+          "type": "section",
+          "uid": 101,
+          "updated_at": 1798281081,
+          "value": "",
+          "value_updated_at": 1798281081
+        },
+        {
+          "deleted": 0,
+          "label": "Phone number",
+          "order": 6,
+          "sensitive": 0,
+          "type": "phone",
+          "uid": 14,
+          "updated_at": 1798281081,
+          "value": "",
+          "value_updated_at": 1798281081
+        },
+        {
+          "deleted": 0,
+          "label": "One-time code",
+          "order": 7,
+          "sensitive": 0,
+          "type": "totp",
+          "uid": 102,
+          "updated_at": 1798281081,
+          "value": "JBSWY3DPEHPK3PXP",
+          "value_updated_at": 1798281081
+        },
+        {
+          "deleted": 0,
+          "label": "Security question",
+          "order": 8,
+          "sensitive": 0,
+          "type": "text",
+          "uid": 15,
+          "updated_at": 1798281081,
+          "value": "",
+          "value_updated_at": 1798281081
+        },
+        {
+          "deleted": 0,
+          "label": "Security answer",
+          "order": 9,
+          "sensitive": 1,
+          "type": "text",
+          "uid": 16,
+          "updated_at": 1798281081,
+          "value": "",
+          "value_updated_at": 1798281081
+        }
+      ],
+      "icon": {
+        "fav": "login.example.test",
+        "image": "",
+        "type": 1,
+        "uuid": ""
+      },
+      "note": "Prima riga, con virgola.\nSeconda riga.",
+      "subtitle": "alice@example.test",
+      "template_type": "login.default",
+      "title": "Sifra Export Sample",
+      "trashed": 0,
+      "updated_at": 1798281124,
+      "uuid": "2df7ed08-d0c9-4a70-9c11-5b4dda3f88b3"
+    }
+  ]
+}

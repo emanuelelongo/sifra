@@ -15,6 +15,13 @@ final class Core {
     interface CloudBrowser { boolean open(String url); }
     static native void close(long session);
     static native long cloneSession(long session);
+    private static native byte[] emptyTrashResult(long session, int readable, int unreadable);
+
+    static void emptyTrash(long session, int readable, int unreadable) throws Exception {
+        byte[] response = emptyTrashResult(session, readable, unreadable);
+        if (response == null) throw new IOException("Could not empty Trash.");
+        checked(new String(response, StandardCharsets.UTF_8));
+    }
 
     static JSONObject cloud(String operation, JSONObject request, CloudBrowser browser) throws Exception {
         return cloud(0, operation, request, browser);

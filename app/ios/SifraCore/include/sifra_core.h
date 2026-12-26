@@ -44,6 +44,7 @@ char *sifra_archive_state(void);
 char *sifra_set_aside_archive(bool only_invalid);
 char *sifra_create_with_device_key(const char *path, const uint8_t *key, size_t len, const char *words);
 char *sifra_create_registered(const uint8_t *key, size_t len, const char *path, const char *import_path, const char *words);
+char *sifra_create_from_entries(const char *path, const char *words, const uint8_t *json, size_t json_len, const uint8_t *key, size_t key_len, const char *password);
 char *sifra_change_archive_password(const char *current, const char *replacement);
 bool sifra_verify_device_key(const uint8_t *key, size_t len);
 char *sifra_rewrap_archive(const char *id, const uint8_t *key, size_t len, const uint8_t *current, size_t current_len, const char *password);

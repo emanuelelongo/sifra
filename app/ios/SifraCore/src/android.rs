@@ -17,6 +17,21 @@ pub(super) fn decode_key(text: &str) -> Result<vault_file::VaultKey, String> {
     ))
 }
 
+pub(super) fn check_cloud_copy_key(
+    rotated: bool,
+    overwrite_rotated: bool,
+    same_remote_file: bool,
+    use_remote: bool,
+) -> Result<(), &'static str> {
+    if overwrite_rotated && (!rotated || !same_remote_file || use_remote) {
+        return Err("The cloud vault changed again. Review it before overwriting.");
+    }
+    if rotated && !overwrite_rotated {
+        return Err(vault_file::KEY_CHANGED);
+    }
+    Ok(())
+}
+
 fn backup_sources(
     directory: &Path,
     cloud: Vec<backup::CloudVault>,
@@ -73,6 +88,16 @@ fn managed_vaults(directory: &Path) -> Result<Vec<std::path::PathBuf>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rotated_cloud_copy_requires_explicit_overwrite_of_the_linked_file() {
+        assert!(check_cloud_copy_key(false, false, true, true).is_ok());
+        assert!(check_cloud_copy_key(true, true, true, false).is_ok());
+        assert_eq!(check_cloud_copy_key(true, false, true, false), Err(vault_file::KEY_CHANGED));
+        for (rotated, same_remote, use_remote) in [(false, true, false), (true, false, false), (true, true, true)] {
+            assert!(check_cloud_copy_key(rotated, true, same_remote, use_remote).is_err());
+        }
+    }
 
     fn run(op: &str, a: &str, b: &str, c: &str, d: &str) -> serde_json::Value {
         let args = [op, a, b, c, d].map(|s| CString::new(s).unwrap());

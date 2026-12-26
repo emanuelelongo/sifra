@@ -108,14 +108,15 @@ final class CloudStore {
         if (!conflict.isEmpty()) throw new java.io.IOException(conflict);
     }
 
-    static synchronized JSONObject reviewCopies(CloudStore store, long session) throws Exception {
-        return Core.cloud(session, "reviewCopies", store.read(), null);
+    static synchronized JSONObject reviewCopies(CloudStore store, long session, boolean overwriteRotated) throws Exception {
+        return Core.cloud(session, "reviewCopies", store.read().put("overwriteRotated", overwriteRotated), null);
     }
 
     static synchronized void chooseCopy(CloudStore store, long session, JSONObject choice, boolean useRemote,
                                         File savedCopy) throws Exception {
         JSONObject request = store.read().put("baseline", store.baseline().getPath())
-            .put("useRemote", useRemote).put("savedCopy", savedCopy.getPath());
+            .put("useRemote", useRemote).put("savedCopy", savedCopy.getPath())
+            .put("overwriteRotated", choice.optBoolean("overwriteRotated"));
         for (String key : new String[]{"localDigest", "remoteDigest", "fileID", "revision"}) request.put(key, choice.getString(key));
         store.save(Core.cloud(session, "chooseCopy", request, null));
     }

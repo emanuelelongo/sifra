@@ -1,0 +1,27 @@
+{
+  "shared_folders": [],
+  "records": [
+    {
+      "uid": 1,
+      "title": "Caffè demo",
+      "notes": "Nota dimostrativa, con virgola.\nSeconda riga.",
+      "$type": "login",
+      "login": "alice@example.test",
+      "password": "demo, \"password\"&",
+      "login_url": "https://login.example.test",
+      "custom_fields": {
+        "$oneTimeCode::1": "otpauth://totp/Demo:alice?secret=JBSWY3DPEHPK3PXP&issuer=Demo&digits=6&period=30",
+        "$url::1": [
+          "https://login.example.test",
+          "https://accounts.example.test"
+        ],
+        "$text:Project:1": "Example"
+      },
+      "folders": [
+        {
+          "folder": "Demo"
+        }
+      ]
+    }
+  ]
+}

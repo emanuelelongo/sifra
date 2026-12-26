@@ -2,6 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>ASCredentialExchangeActivityType</string>
+		<string>ASCredentialExchangeActivity</string>
+	</array>
 	<key>ASCredentialProviderExtensionCapabilities</key>
 	<dict>
 		<key>ProvidesPasskeys</key><true/>

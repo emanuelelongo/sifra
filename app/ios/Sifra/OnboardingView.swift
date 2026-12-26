@@ -16,6 +16,11 @@ struct OnboardingView: View {
     @State private var error: String?
     @State private var working = false
     @FocusState private var focus: Field?
+    @Binding var received: ReceivedCredentials?
+
+    init(received: Binding<ReceivedCredentials?> = .constant(nil)) {
+        _received = received
+    }
 
     private enum Field { case password, confirm }
 
@@ -37,6 +42,11 @@ struct OnboardingView: View {
                     Text("Create your vault")
                         .sifraFont(19, emphasis: true)
                         .foregroundStyle(appearance.text)
+                    if let received {
+                        Text("Import \(received.entries.count) \(received.entries.count == 1 ? "item" : "items") into your first vault.")
+                        if received.skipped > 0 { Text(received.skipMessage).foregroundStyle(appearance.dim) }
+                        Button("Cancel import") { self.received = nil }.disabled(working)
+                    }
                     VStack(alignment: .leading, spacing: 6) {
                         FieldLabel(text: "Vault name")
                         SifraTextField(placeholder: "Name your vault", text: $name)
@@ -87,7 +97,7 @@ struct OnboardingView: View {
                     }
 
                     if !words.isEmpty { NewVaultRecoveryWords(store: store, words: words, name: name, saved: $savedWords) }
-                    PrimaryButton(title: working ? "Creating" : words.isEmpty ? "Continue" : "Create vault", icon: "lock.fill") {
+                    PrimaryButton(title: working ? "Creating" : words.isEmpty ? "Continue" : received == nil ? "Create vault" : "Import vault", icon: "lock.fill") {
                         create()
                     }
                     .disabled(working || (!words.isEmpty && !savedWords))
@@ -109,7 +119,7 @@ struct OnboardingView: View {
         .onChange(of: confirm) { error = nil }
         .onAppear {
             store.resetLocalProtectionIfEmpty()
-            name = store.suggestedVaultName()
+            name = received == nil ? store.suggestedVaultName() : "Imported credentials"
         }
     }
 
@@ -131,9 +141,11 @@ struct OnboardingView: View {
         guard savedWords else { return }
         working = true
         Task {
-            let created = await store.create(name: name, password: password, words: words, useKeychain: !needsPassword)
+            let created = await store.create(name: name, password: password, words: words, useKeychain: !needsPassword,
+                                             received: received)
             working = false
             if created {
+                received = nil
                 dismiss()
             } else {
                 error = store.errorMessage

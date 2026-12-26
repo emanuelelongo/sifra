@@ -243,7 +243,8 @@ public final class AutofillActivity extends Activity {
                         if (!getSharedPreferences("autofill", MODE_PRIVATE).getBoolean(file.getName(), false)) {
                             throw new IOException("AutoFill is disabled for this vault.");
                         }
-                        new CloudStore(this, file).requireWritable();
+                        CloudStore store = new CloudStore(this, file);
+                        store.requireWritable();
                         handle = open.use(file);
                         JSONObject entry;
                         if (update == null) {
@@ -263,6 +264,10 @@ public final class AutofillActivity extends Activity {
                             if (foreground) android.widget.Toast.makeText(this, "Password saved", android.widget.Toast.LENGTH_SHORT).show();
                             finish();
                         });
+                        try { CloudStore.sync(store, handle); }
+                        catch (Exception error) {
+                            android.util.Log.w("Sifra", "Password saved locally. Cloud sync will retry when the vault is opened.");
+                        }
                     } catch (Exception error) {
                         runOnUiThread(() -> {
                             if (!foreground) return;

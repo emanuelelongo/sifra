@@ -34,6 +34,8 @@ To keep a separate encrypted copy of one vault, use **Export encrypted vault** i
 
 ## Import and export entries
 
+On iOS 26 or later, start a transfer from **Passwords** and select **Sifra** as the destination. Sifra can receive passwords, notes, verification codes and compatible passkeys into a new vault. Unlock Sifra or set it up if prompted, then save the new vault’s Recovery Words and confirm the import.
+
 Choose **Import vault** in Vault settings to bring in a supported export, such as Sifra or Enpass JSON or Password Safe CSV. Review the imported entries and any skipped items before deleting the original copy. Use **Export vault to unencrypted JSON** when you need a readable copy for transfer. Store it privately, since it can contain readable secrets. For routine backups, use **Create backup**.
 
 ## Rotate a vault key

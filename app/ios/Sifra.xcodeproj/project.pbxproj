@@ -10,6 +10,8 @@
         A00000000000000000000171 = {isa = PBXBuildFile; fileRef = B00000000000000000000171; };
         A00000000000000000000172 = {isa = PBXBuildFile; fileRef = B00000000000000000000171; };
 		A00000000000000000000001 /* SifraApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000001 /* SifraApp.swift */; };
+		A00000000000000000000068 /* CredentialExchange.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000068 /* CredentialExchange.swift */; };
+		A00000000000000000000168 /* CredentialExchange.swift in Local Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000068 /* CredentialExchange.swift */; };
 		A00000000000000000000002 /* SifraTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000002 /* SifraTheme.swift */; };
 		A00000000000000000000003 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000003 /* Models.swift */; };
 		A00000000000000000000004 /* SifraCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000004 /* SifraCore.swift */; };
@@ -60,6 +62,7 @@
 /* Begin PBXFileReference section */
         B00000000000000000000171 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = CloudKitVault.m; path = ../../apple/CloudKitVault.m; sourceTree = "<group>"; };
 		B00000000000000000000001 /* SifraApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SifraApp.swift; sourceTree = "<group>"; };
+		B00000000000000000000068 /* CredentialExchange.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialExchange.swift; sourceTree = "<group>"; };
 		B00000000000000000000002 /* SifraTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SifraTheme.swift; sourceTree = "<group>"; };
 		B00000000000000000000003 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		B00000000000000000000004 /* SifraCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SifraCore.swift; sourceTree = "<group>"; };
@@ -121,6 +124,7 @@
 			children = (
 				B00000000000000000000041,
 				B00000000000000000000001 /* SifraApp.swift */,
+				B00000000000000000000068 /* CredentialExchange.swift */,
 				B00000000000000000000002 /* SifraTheme.swift */,
 				B00000000000000000000003 /* Models.swift */,
 				B00000000000000000000004 /* SifraCore.swift */,
@@ -310,6 +314,7 @@
 			files = (
 				A00000000000000000000041,
 				A00000000000000000000001 /* SifraApp.swift in Sources */,
+				A00000000000000000000068 /* CredentialExchange.swift in Sources */,
 				A00000000000000000000002 /* SifraTheme.swift in Sources */,
 				A00000000000000000000003 /* Models.swift in Sources */,
 				A00000000000000000000004 /* SifraCore.swift in Sources */,
@@ -334,6 +339,7 @@
 			files = (
 				A00000000000000000000141,
 				A00000000000000000000101 /* SifraApp.swift in Sources */,
+				A00000000000000000000168 /* CredentialExchange.swift in Local Sources */,
 				A00000000000000000000102 /* SifraTheme.swift in Sources */,
 				A00000000000000000000103 /* Models.swift in Sources */,
 				A00000000000000000000104 /* SifraCore.swift in Sources */,

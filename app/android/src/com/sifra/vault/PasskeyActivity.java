@@ -17,6 +17,8 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ArrayAdapter;
+import android.widget.Spinner;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.io.File;
@@ -36,6 +38,8 @@ public final class PasskeyActivity extends Activity {
     private Bundle request;
     private CallingAppInfo caller;
     private boolean create;
+    private boolean triedAutomaticUnlock;
+    private boolean pickingExistingEntry;
     private volatile boolean active;
     private CancellationSignal prompt;
     private byte[] archiveKey;
@@ -63,6 +67,8 @@ public final class PasskeyActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         FlowView.applyAppearance(this, FlowView.selectedTheme(this));
         super.onCreate(state);
+        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+            android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         flow = new FlowView(this);
         create = getIntent().getBooleanExtra("sifraCreate", false);
@@ -128,10 +134,24 @@ public final class PasskeyActivity extends Activity {
             });
         }
         if (device || BiometricUnlock.enabled(this)) {
-            button(device ? "Unlock" : "Use biometrics", () -> prompt = BiometricUnlock.unlock(this, device, key -> {
-                archiveKey = key.clone();
-                load();
-            }, text -> fail(new IOException(text))));
+            TextView feedback = new TextView(this);
+            feedback.setTextColor(flow.text);
+            Continue authenticate = () -> {
+                try {
+                    prompt = BiometricUnlock.unlock(this, device, key -> {
+                        archiveKey = key.clone();
+                        load();
+                    }, feedback::setText);
+                } catch (Exception error) { feedback.setText(error.getMessage()); }
+            };
+            button(device ? "Unlock" : "Use biometrics", authenticate);
+            body.addView(feedback);
+            if (!triedAutomaticUnlock) {
+                triedAutomaticUnlock = true;
+                body.post(() -> {
+                    if (active && !isFinishing()) attempt(authenticate);
+                });
+            }
         }
     }
 
@@ -144,6 +164,7 @@ public final class PasskeyActivity extends Activity {
             vaults = new File(getNoBackupFilesDir(), "vaults").listFiles((dir, n) -> n.endsWith(".vault") &&
                 getSharedPreferences("autofill", MODE_PRIVATE).getBoolean(n, false));
             if (vaults == null || vaults.length == 0) throw new IOException("Enable AutoFill for a vault in Sifra.");
+            Arrays.sort(vaults, java.util.Comparator.comparing(PasskeyActivity::vaultName, String.CASE_INSENSITIVE_ORDER));
             long proof = open(vaults[0]);
             Core.close(proof);
             ceremony = new PasskeyCeremony(request, caller, create);
@@ -160,7 +181,7 @@ public final class PasskeyActivity extends Activity {
                     for (int i = 0; i < entries.length(); i++) {
                         JSONObject entry = entries.getJSONObject(i);
                         JSONArray passkeys = entry.getJSONArray("passkeys");
-                        if (writable && matchesSite(entry)) {
+                        if (writable) {
                             destinations.add(new PasskeyChoice(file, entry, null));
                         }
                         for (int j = 0; j < passkeys.length(); j++) {
@@ -176,14 +197,21 @@ public final class PasskeyActivity extends Activity {
     }
 
     private void choose() {
+        pickingExistingEntry = false;
         page(create ? "Save passkey for " + ceremony.party : "Sign in to " + ceremony.party);
         if (create) {
             label(ceremony.title, 17);
-            for (PasskeyChoice choice : destinations) button("Add to " + choice.entry.optString("title") + "\n" + vaultName(choice.vault), () ->
-                confirm("Create passkey", () -> register(choice.vault, choice.entry.optString("id"))));
-            if (writableVaults.isEmpty()) label("Enable AutoFill for a writable vault in Sifra.", 17);
-            for (File file : writableVaults) button("New entry\n" + vaultName(file), () ->
-                confirm("Create passkey", () -> register(file, null)));
+            if (writableVaults.isEmpty()) {
+                label("Enable AutoFill for a writable vault in Sifra.", 17);
+                return;
+            }
+            Spinner vault = vaultPicker(false);
+            button("Create entry", () -> confirm("Create passkey", () -> register(
+                writableVaults.get(vault.getSelectedItemPosition()), null)));
+            if (!destinations.isEmpty()) {
+                label("or", 14);
+                button("Add to existing entry", this::chooseExistingEntry);
+            }
         } else {
             if (matches.isEmpty()) label("No matching passkeys", 17);
             for (PasskeyChoice choice : matches) button(choice.passkey.optString("user_name") + "\n" +
@@ -194,24 +222,73 @@ public final class PasskeyActivity extends Activity {
 
     private static String vaultName(File file) { return file.getName().substring(0, file.getName().length() - 6); }
 
-    private boolean matchesSite(JSONObject entry) throws Exception {
-        JSONArray sections = entry.getJSONArray("sections");
-        for (int i = 0; i < sections.length(); i++) {
-            JSONArray fields = sections.getJSONObject(i).getJSONArray("fields");
-            for (int j = 0; j < fields.length(); j++) {
-                JSONObject field = fields.getJSONObject(j);
-                if (!"Url".equals(field.optString("kind"))) continue;
-                String value = field.optString("value");
-                try {
-                    java.net.URI url = java.net.URI.create(value.contains("://") ? value : "https://" + value);
-                    String host = url.getHost();
-                    if ("https".equalsIgnoreCase(url.getScheme()) && url.getUserInfo() == null && host != null &&
-                        (host.equalsIgnoreCase(ceremony.party) || host.toLowerCase(java.util.Locale.ROOT)
-                            .endsWith("." + ceremony.party.toLowerCase(java.util.Locale.ROOT)))) return true;
-                } catch (IllegalArgumentException ignored) {}
+    private Spinner vaultPicker(boolean all) {
+        ArrayList<String> names = new ArrayList<>();
+        if (all) names.add("All vaults");
+        for (File vault : writableVaults) names.add(vaultName(vault));
+        Spinner picker = new Spinner(this);
+        picker.setContentDescription("Choose vault");
+        ArrayAdapter<String> options = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, names);
+        options.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        picker.setAdapter(options);
+        body.addView(picker);
+        return picker;
+    }
+
+    @Override public void onBackPressed() {
+        if (pickingExistingEntry) choose();
+        else super.onBackPressed();
+    }
+
+    private void chooseExistingEntry() {
+        pickingExistingEntry = true;
+        body = flow.content(flow.page("Add to existing entry", this::choose));
+        Spinner vault = vaultPicker(true);
+        EditText search = new EditText(this);
+        search.setHint("Search entries");
+        search.setSingleLine(true);
+        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        search.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        search.setSaveEnabled(false);
+        flow.style(search);
+        body.addView(search);
+        LinearLayout results = new LinearLayout(this);
+        results.setOrientation(LinearLayout.VERTICAL);
+        body.addView(results);
+        ArrayList<PasskeyChoice> sorted = new ArrayList<>(destinations);
+        sorted.sort(java.util.Comparator.comparing(choice -> choice.entry.optString("title"), String.CASE_INSENSITIVE_ORDER));
+        Runnable render = () -> {
+            results.removeAllViews();
+            int index = vault.getSelectedItemPosition() - 1;
+            String query = search.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
+            for (PasskeyChoice choice : sorted) {
+                if (index >= 0 && !choice.vault.equals(writableVaults.get(index))) continue;
+                String name = choice.entry.optString("title");
+                if (name.isEmpty()) name = "Untitled";
+                if (!name.toLowerCase(java.util.Locale.ROOT).contains(query)) continue;
+                Button item = new Button(this);
+                item.setText(name + (index < 0 ? " · " + vaultName(choice.vault) : ""));
+                flow.style(item, false);
+                item.setOnClickListener(v -> confirm("Save passkey", () -> register(choice.vault, choice.entry.optString("id"))));
+                results.addView(item);
             }
-        }
-        return false;
+            if (results.getChildCount() == 0) {
+                TextView empty = new TextView(this);
+                empty.setText("No matching entries");
+                empty.setTextColor(flow.text);
+                results.addView(empty);
+            }
+        };
+        vault.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) { render.run(); }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { render.run(); }
+        });
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence value, int start, int before, int count) { render.run(); }
+            @Override public void afterTextChanged(android.text.Editable value) {}
+        });
+        render.run();
     }
 
     private void confirm(String action, Continue confirmed) {
@@ -220,6 +297,7 @@ public final class PasskeyActivity extends Activity {
     }
 
     private void register(File file, String entryID) {
+        pickingExistingEntry = false;
         run("Saving passkey", () -> {
             requireAutofill(file);
             CloudStore cloud = new CloudStore(this, file);
@@ -235,7 +313,7 @@ public final class PasskeyActivity extends Activity {
                     JSONArray entries = ((JSONObject) Core.run(handle, "entries")).getJSONArray("entries");
                     for (int i = 0; i < entries.length(); i++) {
                         JSONObject candidate = entries.getJSONObject(i);
-                        if (entryID.equals(candidate.optString("id")) && matchesSite(candidate)) { entry = candidate; break; }
+                        if (entryID.equals(candidate.optString("id"))) { entry = candidate; break; }
                     }
                     if (entry == null) throw new IOException("The selected entry changed. Try registering again.");
                 }

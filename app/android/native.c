@@ -194,3 +194,15 @@ JNIEXPORT jbyteArray JNICALL Java_com_sifra_vault_Core_call(
     clear_text(d);
     return output ? output : bytes(env, "{\"ok\":false,\"error\":\"Invalid vault request.\"}");
 }
+
+JNIEXPORT jbyteArray JNICALL Java_com_sifra_vault_Core_emptyTrashResult(
+    JNIEnv *env, jclass type, jlong handle, jint readable, jint unreadable) {
+    if (readable < 0 || unreadable < 0) {
+        return bytes(env, "{\"ok\":false,\"error\":\"Invalid Trash counts.\"}");
+    }
+    char *result = sifra_trash_empty((SifraSession *)(intptr_t)handle, (size_t)readable, (size_t)unreadable);
+    if (!result) return NULL;
+    jbyteArray output = bytes(env, result);
+    sifra_string_free(result);
+    return output;
+}

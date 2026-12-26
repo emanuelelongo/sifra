@@ -1,0 +1,5 @@
+name,url,additional_urls,username,password,note,cardholdername,cardnumber,cvc,pin,expirydate,zipcode,folder,full_name,phone_number,email,address1,address2,city,country,state,type,custom_fields
+Caffè demo,https://login.example.test,"[""https://accounts.example.test""]",alice@example.test,"demo, ""password""&","Nota dimostrativa, con virgola.
+Seconda riga.",,,,,,,Demo,,,,,,,,,password,"[{""label"": ""Project"", ""type"": ""text"", ""value"": ""Example""}]"
+Demo,,,,,,,,,,,,,,,,,,,,,folder,
+Demo card,,,,,,,4111111111111111,,1234,,,Demo,,,,,,,,,credit_card,

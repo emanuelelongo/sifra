@@ -688,6 +688,53 @@ pub extern "C" fn sifra_create_registered(
 }
 
 #[no_mangle]
+pub extern "C" fn sifra_create_from_entries(
+    path: *const c_char, words: *const c_char, json: *const u8, json_len: usize,
+    key: *const u8, key_len: usize, password: *const c_char,
+) -> *mut c_char {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        if json.is_null() || json_len > entry_import::IMPORT_LIMIT as usize {
+            return Err("Invalid or oversized credential transfer.".into());
+        }
+        let json = unsafe { std::slice::from_raw_parts(json, json_len) };
+        let entries: Vec<Entry> = serde_json::from_slice(json)
+            .map_err(|_| "Could not read the transferred entries.")?;
+        if entries.is_empty() {
+            return Err("No supported credentials to import.".into());
+        }
+        let mut vault = Vault::empty();
+        let mut ids = std::collections::HashSet::new();
+        for mut entry in entries {
+            if !ids.insert(entry.id.clone()) {
+                return Err("The transfer contains duplicate entry identifiers.".into());
+            }
+            entry.normalize_tags();
+            entry.normalize_sections();
+            entry.validate_totp()?;
+            for passkey in &entry.passkeys {
+                markdown::validate_passkey(passkey)?;
+            }
+            vault.check_passkey_duplicates(&entry)?;
+            vault.entries.push(entry);
+        }
+        let path = Path::new(unsafe { str_arg(path) }?);
+        let recovery = vault_file::RecoverySecret::parse(unsafe { str_arg(words) }?)?;
+        if key.is_null() {
+            create_encrypted_vault(path, unsafe { str_arg(password) }?, &vault, Some(&recovery))
+        } else {
+            let key = unsafe { key_input(key, key_len) }?;
+            let bytes = crypto::create_protected_with_archive_key(&vault, key, Some(&recovery))?;
+            write_new_vault(path, &bytes)
+        }
+    }));
+    match result {
+        Ok(Ok(())) => ok_json(serde_json::Value::Bool(true)),
+        Ok(Err(error)) => err_json(error),
+        Err(_) => err_json("Could not import the transferred credentials."),
+    }
+}
+
+#[no_mangle]
 pub extern "C" fn sifra_vault_import_entries(
     path: *const c_char,
     password: *const c_char,
@@ -792,7 +839,17 @@ pub extern "C" fn sifra_session_free(session: *mut SifraSession) {
 }
 
 fn vault_entries_json(vault: &Vault) -> serde_json::Value {
-    serde_json::json!({ "schema": vault.schema, "entries": &vault.entries })
+    let result = serde_json::json!({ "schema": vault.schema, "entries": &vault.entries });
+    #[cfg(target_os = "android")]
+    let result = {
+        let mut result = result;
+        let subtitles: serde_json::Map<String, serde_json::Value> = vault.entries.iter()
+            .map(|entry| (entry.id.clone(), entry.subtitle().into()))
+            .collect();
+        result["subtitles"] = subtitles.into();
+        result
+    };
+    result
 }
 
 #[no_mangle]
@@ -1485,6 +1542,38 @@ mod tests {
                 std::fs::remove_file(path).unwrap();
             }
         }
+    }
+
+    #[test]
+    fn credential_transfer_preserves_passkeys_and_rejects_duplicate_credentials() {
+        let destination = temp_path();
+        let path = cs(&destination);
+        let password = cs("fixture vault password");
+        let words = recovery_words();
+        let mut entry = Entry::blank();
+        entry.title = "Example".into();
+        entry.passkeys.push(model::Passkey {
+            credential_id: "AQID".into(),
+            relying_party: "example.com".into(),
+            user_name: "demo".into(),
+            user_handle: "BAUG".into(),
+            private_key: base64::Engine::encode(&base64::engine::general_purpose::STANDARD, [1; 32]),
+        });
+        let import = |entries: &[Entry]| {
+            let json = serde_json::to_vec(entries).unwrap();
+            read_json(sifra_create_from_entries(path.as_ptr(), words.as_ptr(), json.as_ptr(), json.len(),
+                                                std::ptr::null(), 0, password.as_ptr()))
+        };
+        let mut other = Entry::blank();
+        other.passkeys = entry.passkeys.clone();
+        assert_eq!(import(&[entry.clone(), other])["ok"], false);
+        assert!(!Path::new(&destination).exists());
+        assert_eq!(import(std::slice::from_ref(&entry))["data"], true);
+        let bytes = std::fs::read(&destination).unwrap();
+        assert!(sifra_check_recovery(bytes.as_ptr(), bytes.len(), words.as_ptr()));
+        let (vault, _, _) = crypto::open(&bytes, password.to_str().unwrap()).unwrap();
+        assert_eq!(vault.entries, [entry]);
+        std::fs::remove_file(destination).unwrap();
     }
 
     #[test]

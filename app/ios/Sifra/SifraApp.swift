@@ -1,3 +1,4 @@
+import AuthenticationServices
 import CloudKit
 import SwiftUI
 import UIKit
@@ -133,12 +134,23 @@ struct RootView: View {
     @Environment(\.crtAppearance) private var appearance
     @EnvironmentObject private var store: VaultStore
     @ObservedObject private var invitation = ICloudInvitation.shared
+    @State private var receivedCredentials: ReceivedCredentials?
+    @State private var receivingCredentials = false
+    @State private var importingFirstVault = false
 
     var body: some View {
+        if #available(iOS 26.0, *) {
+            content.onContinueUserActivity(ASCredentialExchangeActivity, perform: receiveCredentials)
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
         ZStack {
             CRTBackground().ignoresSafeArea()
-            if !store.hasVault && store.previewScreen == "onboarding" {
-                OnboardingView()
+            if !store.hasVault && (store.previewScreen == "onboarding" || importingFirstVault) {
+                OnboardingView(received: $receivedCredentials)
             } else if store.isLocked {
                 UnlockView()
             } else {
@@ -148,6 +160,17 @@ struct RootView: View {
         .crtTransition(store.isLocked, intense: !store.isLocked)
         .animation(.easeInOut(duration: 0.18), value: store.isLocked)
         .animation(.easeInOut(duration: 0.18), value: store.hasVault)
+        .sifraSheet(isPresented: Binding(
+            get: { receivedCredentials != nil && !importingFirstVault && !store.isLocked },
+            set: { if !$0 { receivedCredentials = nil } }
+        )) {
+            if let receivedCredentials {
+                ManagedVaultSheet(defaultName: "Imported credentials", existingURL: nil, received: receivedCredentials)
+            }
+        }
+        .onChange(of: receivedCredentials == nil) { _, empty in
+            if empty { importingFirstVault = false }
+        }
         .sifraSheet(isPresented: Binding(get: { invitation.accepted && (!store.isLocked || !store.hasVault) },
                                     set: { if !$0 { invitation.accepted = false } })) {
             OpenVaultView(openingPrimary: !store.hasVault, listICloudOnAppear: true)
@@ -196,6 +219,31 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.18), value: store.toast)
+    }
+
+    @available(iOS 26.0, *)
+    private func receiveCredentials(_ activity: NSUserActivity) {
+        guard store.previewScreen == nil, !receivingCredentials, receivedCredentials == nil,
+              let token = activity.userInfo?[ASCredentialImportToken] as? UUID else { return }
+        receivingCredentials = true
+        Task {
+            defer { receivingCredentials = false }
+            do {
+                let data = try await ASCredentialImportManager().importCredentials(token: token)
+                let received = ReceivedCredentials(data)
+                guard !received.entries.isEmpty else {
+                    store.toast = "The transfer contained no supported credentials."
+                    return
+                }
+                importingFirstVault = !store.hasVault
+                receivedCredentials = received
+                if store.hasVault && store.isLocked {
+                    store.toast = "Unlock Sifra to finish importing."
+                }
+            } catch {
+                store.toast = "Could not receive the credentials. Start the transfer again from the source app."
+            }
+        }
     }
 }
 

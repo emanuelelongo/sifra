@@ -298,24 +298,27 @@ fn action(op: &str, raw: &str, live: Option<&mut SifraSession>, pair: Option<&mu
             if vault_file::header(&remote.bytes)?.0 != local_vault.vault_id || local_vault.vault_id != session.vault.vault_id {
                 return Err("The cloud file belongs to a different vault. Open it separately or choose another sync location.".into());
             }
-            if vault_file::has_different_key(&remote.bytes, &session.key)? {
-                return Err(vault_file::KEY_CHANGED.into());
-            }
-            let remote_vault = vault_file::open(&remote.bytes, &session.key)?;
+            let rotated = vault_file::has_different_key(&remote.bytes, &session.key)?;
+            let overwrite_rotated = request["overwriteRotated"] == true;
+            let use_remote = request["useRemote"] == true;
+            super::android::check_cloud_copy_key(rotated, overwrite_rotated, remote.file_id == config.remote_file_id, use_remote)?;
+            let remote_vault = if rotated { None } else { Some(vault_file::open(&remote.bytes, &session.key)?) };
             let local_digest = format!("{:x}", Sha256::digest(&local));
             let remote_digest = format!("{:x}", Sha256::digest(&remote.bytes));
             if op == "reviewCopies" {
-                return Ok(json!({"localCount": local_vault.entries.len(), "remoteCount": remote_vault.entries.len(),
+                return Ok(json!({"localCount": local_vault.entries.len(), "remoteCount": remote_vault.as_ref().map(|vault| vault.entries.len()),
                     "localDigest": local_digest, "remoteDigest": remote_digest, "revision": remote.revision,
-                    "fileID": remote.file_id, "same": local_vault == remote_vault,
-                    "readOnly": remote.read_only || config.read_only}));
+                    "fileID": remote.file_id, "same": remote_vault.as_ref() == Some(&local_vault),
+                    "readOnly": remote.read_only || config.read_only,
+                    "canUpload": config.conditional_writes && !remote.revision.is_empty() && !remote.read_only && !config.read_only,
+                    "overwriteRotated": rotated}));
             }
             if text("localDigest")? != local_digest || text("remoteDigest")? != remote_digest
                 || text("revision")? != remote.revision || text("fileID")? != remote.file_id {
                 return Err("One of the copies changed. Review them again before choosing.".into());
             }
             config.read_only = remote.read_only;
-            if request["useRemote"] == true {
+            if use_remote {
                 backup::write_new(Path::new(text("savedCopy")?), &local)?;
                 replace_session(session, &remote.bytes)?;
                 config.remote_revision = remote.revision;
