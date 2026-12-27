@@ -116,6 +116,7 @@ public final class MainActivity extends Activity {
     private String progressTitle;
     private Action back;
     private AlertDialog dialog;
+    private Runnable returnToRecoveryWords;
 
     @FunctionalInterface
     private interface Action { void run() throws Exception; }
@@ -150,6 +151,7 @@ public final class MainActivity extends Activity {
         super.onStart();
         foreground = true;
         if (busy) progress(progressTitle);
+        else if (returnToRecoveryWords != null) returnToRecoveryWords.run();
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -164,7 +166,10 @@ public final class MainActivity extends Activity {
         foreground = false;
         if (biometricPrompt != null) biometricPrompt.cancel();
         interruptedUnlock = true;
+        // A share target may stop this Activity again after the chooser closes.
+        Runnable restore = returnToRecoveryWords;
         lock();
+        returnToRecoveryWords = restore;
         super.onStop();
     }
 
@@ -497,7 +502,7 @@ public final class MainActivity extends Activity {
                     open(file, secret, source, words, newVault, importEntries, null, false, retry, phrase);
                 }
             };
-            if (creatingVault) showNewVaultWords(file, (String) Core.run(0, "generateWords"), retry, proceed);
+            if (creatingVault) showNewVaultWords(file, (String) Core.run(0, "generateWords"), retry, proceed, false);
             else proceed.run("");
         });
         if (recovery != null) {
@@ -571,16 +576,24 @@ public final class MainActivity extends Activity {
 
     private interface NewVaultAction { void run(String words) throws Exception; }
 
-    private void showNewVaultWords(File file, String words, Action back, NewVaultAction create) {
+    private void showNewVaultWords(File file, String words, Action back, NewVaultAction create, boolean confirmed) {
+        boolean resumingShare = returnToRecoveryWords != null;
         page("Recovery Words", back);
         body.addView(label("Vault: " + title(file), 18));
         body.addView(secondary("Save these 24 Recovery Words to recover this vault."));
-        recoveryWordsActions(file, words);
         android.widget.CheckBox saved = new android.widget.CheckBox(this);
+        Runnable restore = () -> showNewVaultWords(file, words, back, create, saved.isChecked());
+        if (resumingShare) returnToRecoveryWords = restore;
+        recoveryWordsActions(words, () -> {
+            shareRecoveryWordsPdf(file, words);
+            returnToRecoveryWords = restore;
+        });
         saved.setText("I saved the Recovery Words");
+        saved.setChecked(confirmed);
         body.addView(saved);
         primary("Continue", () -> {
             if (!saved.isChecked()) throw new IOException("Save the Recovery Words first.");
+            returnToRecoveryWords = null;
             create.run(words);
         });
     }
@@ -2526,7 +2539,7 @@ public final class MainActivity extends Activity {
             wordsInput = null;
         }
         if (generated != null) {
-            recoveryWordsActions(selected, generated);
+            recoveryWordsActions(generated, () -> shareRecoveryWordsPdf(selected, generated));
             saved.setText("I saved the new Recovery Words");
             body.addView(saved);
         }
@@ -2564,7 +2577,7 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private void recoveryWordsActions(File file, String words) {
+    private void recoveryWordsActions(String words, Action sharePdf) {
         LinearLayout field = row();
         field.setGravity(Gravity.CENTER_VERTICAL);
         field.setBackground(surface(surfaceColor));
@@ -2573,16 +2586,20 @@ public final class MainActivity extends Activity {
         phrase.setContentDescription("Recovery Words hidden");
         field.addView(phrase, new LinearLayout.LayoutParams(0, -2, 1));
         String show = "Show Recovery Words", hide = "Hide Recovery Words";
-        field.addView(iconButton(android.R.drawable.ic_menu_view, show, view -> {
+        ImageButton visibility = iconButton(android.R.drawable.ic_menu_view, show, view -> {
             boolean reveal = !words.contentEquals(phrase.getText());
             phrase.setText(reveal ? words : "••••••••");
             phrase.setContentDescription(reveal ? null : "Recovery Words hidden");
             view.setContentDescription(reveal ? hide : show);
             view.setTooltipText(reveal ? hide : show);
-        }), iconSize());
+        });
+        field.addView(visibility, iconSize());
         LinearLayout actions = row();
         actionButton(actions, "Copy", () -> copy(words), false);
-        actionButton(actions, "Share PDF", () -> shareRecoveryWordsPdf(file, words), false);
+        actionButton(actions, "Share PDF", () -> {
+            if (words.contentEquals(phrase.getText())) visibility.performClick();
+            sharePdf.run();
+        }, false);
         body.addView(secondary("The PDF is unencrypted. Store it somewhere safe."));
     }
 
@@ -3682,6 +3699,7 @@ public final class MainActivity extends Activity {
     }
 
     private void page(String title, Action backAction) {
+        returnToRecoveryWords = null;
         vaultSettingsScreen = null;
         entrySearch = null;
         entrySearchBox = null;
