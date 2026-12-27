@@ -7,7 +7,7 @@ Sifra is a source-available password manager for **macOS**, **Windows**, **Linux
 It can work offline or sync across multiple devices through **Dropbox**, **S3-compatible** storage, or **iCloud**.
 
 There is **no proprietary cloud** involved and **no subscription** to pay for pro features.  
-A one-time purchase is planned for the official iOS and Android store builds to support the project. You can build Sifra and its browser extensions from this repository for free.
+The iPhone and iPad app is a one-time purchase. A one-time purchase is also planned for the official Android store build. You can build Sifra and its browser extensions from this repository for free.
 
 **Passwords**, **One-Time Codes (TOTP)** and **Passkeys** are fully supported and synchronized across devices.  
 You can organize them into **multiple vaults** with different settings and **safely share vaults** with others through your chosen cloud provider.
@@ -130,7 +130,7 @@ Both built-in Dropbox registrations accept additional users in development mode.
 
 ## Downloads
 
-Find packaged builds and checksums in [GitHub Releases](https://github.com/emanuelelongo/sifra/releases). See the [download and installation notes](docs/downloads.md) for platform and signing requirements.
+Get Sifra for iPhone and iPad on the [App Store](https://apps.apple.com/app/id6846268804). Find packaged builds and checksums in [GitHub Releases](https://github.com/emanuelelongo/sifra/releases). See the [download and installation notes](docs/downloads.md) for platform and signing requirements.
 
 ## Build from source
 

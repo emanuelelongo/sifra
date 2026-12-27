@@ -9,7 +9,7 @@ guide_chapter: true
 
 ## Install Sifra
 
-Use the [public TestFlight beta](https://testflight.apple.com/join/2zebeyUk) on iPhone and iPad. For macOS, Windows, Linux and Android, download the build for your device and follow its installation notes. [GitHub Releases](https://github.com/emanuelelongo/sifra/releases/latest)
+Download Sifra from the [App Store](https://apps.apple.com/app/id6846268804) on iPhone and iPad. For macOS, Windows, Linux and Android, download the build for your device and follow its installation notes. [GitHub Releases](https://github.com/emanuelelongo/sifra/releases/latest)
 
 ## Create or open a vault
 
