@@ -2,7 +2,7 @@
 
 | Platform | Download | Installation |
 | --- | --- | --- |
-| macOS | `Sifra-macos-arm64.zip` or `Sifra-macos-x64.zip` | Extract the app for Apple silicon or Intel. Stable GitHub release builds starting with v0.1.1 are signed with Developer ID and notarized by Apple. iCloud and Keychain integration require a separately provisioned build. |
+| macOS | `Sifra-macos-arm64.zip` or `Sifra-macos-x64.zip` | Extract the app for Apple silicon or Intel. Stable GitHub release builds starting with v0.1.1 are signed with Developer ID and notarized by Apple. Keychain unlock is supported starting with v0.1.2. iCloud requires a separately provisioned build. |
 | Windows | `Sifra-windows-x64.zip` | Extract the archive and run `sifra.exe`. The executable is unsigned. |
 | Linux | `Sifra-linux-x64.tar.gz` | Extract the archive and run `./sifra`. The binary is built on Ubuntu 24.04 and uses system graphics libraries. On Wayland, hiding the window in the tray uses XWayland and `libxkbcommon-x11` (`libxkbcommon-x11-0` on Ubuntu). |
 | Android | `Sifra-Android-arm64-debug.apk` | Install the debug-signed APK on an ARM64 device. The build runner generates a debug key, so APKs from different runs may require different signing keys and cannot be installed as updates to each other. |
@@ -20,6 +20,7 @@ Configure these GitHub Actions repository secrets before publishing a tag:
 
 - `MACOS_CERTIFICATE_P12` contains a base64-encoded password-protected PKCS#12 export of the Developer ID Application certificate and its private key.
 - `MACOS_CERTIFICATE_PASSWORD` contains the PKCS#12 export password.
+- `MACOS_PROVISION_PROFILE` contains the base64-encoded Developer ID provisioning profile for `com.sifra.desktop` and the same signing certificate.
 - `APPLE_ACCOUNT` and `APPLE_TEAM_ID` identify the Apple developer account and team.
 - `APPLE_NOTARY_PASSWORD` contains an Apple Account app-specific password for notarization.
 

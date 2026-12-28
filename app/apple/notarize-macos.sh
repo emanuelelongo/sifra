@@ -5,6 +5,7 @@ input_dir=${1:?Expected the directory containing the unsigned macOS packages}
 output_dir=${2:?Expected the output directory for notarized packages}
 : "${MACOS_CERTIFICATE_P12:?Configure the MACOS_CERTIFICATE_P12 GitHub secret}"
 : "${MACOS_CERTIFICATE_PASSWORD:?Configure the MACOS_CERTIFICATE_PASSWORD GitHub secret}"
+: "${MACOS_PROVISION_PROFILE:?Configure the MACOS_PROVISION_PROFILE GitHub secret}"
 : "${APPLE_ACCOUNT:?Configure the APPLE_ACCOUNT GitHub secret}"
 : "${APPLE_TEAM_ID:?Configure the APPLE_TEAM_ID GitHub secret}"
 : "${APPLE_NOTARY_PASSWORD:?Configure the APPLE_NOTARY_PASSWORD GitHub secret}"
@@ -39,11 +40,38 @@ if [[ ! "$identity" =~ ^[0-9A-F]{40}$ ]]; then
     exit 1
 fi
 
+profile="$work_dir/Sifra.provisionprofile"
+entitlements="$work_dir/entitlements.plist"
+printf '%s' "$MACOS_PROVISION_PROFILE" | base64 -D > "$profile"
+security cms -D -i "$profile" -o "$work_dir/profile.plist"
+python3 - "$work_dir/profile.plist" "$entitlements" "$APPLE_TEAM_ID" "$identity" <<'PY'
+import datetime
+import hashlib
+import plistlib
+import sys
+
+profile_path, entitlements_path, team, identity = sys.argv[1:]
+with open(profile_path, "rb") as file:
+    profile = plistlib.load(file)
+entitlements = {
+    "com.apple.application-identifier": f"{team}.com.sifra.desktop",
+    "com.apple.developer.team-identifier": team,
+}
+certificates = {hashlib.sha1(cert).hexdigest().upper() for cert in profile["DeveloperCertificates"]}
+if (not profile.get("ProvisionsAllDevices") or profile["ExpirationDate"] <= datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+        or identity not in certificates or any(profile["Entitlements"].get(key) != value for key, value in entitlements.items())):
+    sys.exit("Expected a valid Developer ID profile for com.sifra.desktop and the configured signing certificate.")
+with open(entitlements_path, "wb") as file:
+    plistlib.dump(entitlements, file)
+PY
+
 for arch in arm64 x64; do
     folder="Sifra-macos-$arch"
     ditto -x -k "$input_dir/$folder.zip" "$work_dir/apps/$arch"
     app="$work_dir/apps/$arch/$folder/Sifra.app"
-    codesign --force --options runtime --timestamp --keychain "$keychain" --sign "$identity" "$app"
+    cp "$profile" "$app/Contents/embedded.provisionprofile"
+    codesign --force --options runtime --timestamp --keychain "$keychain" --sign "$identity" \
+        --entitlements "$entitlements" "$app"
     codesign --verify --deep --strict "$app"
 done
 
