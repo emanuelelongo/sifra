@@ -5,7 +5,7 @@
 //! vault bytes are ever uploaded. OAuth tokens and S3 keys live in the OS
 //! credential store (`secrets`), never in the vault or settings.
 
-use std::time::Duration;
+use std::{sync::atomic::AtomicBool, time::Duration};
 
 use serde::{Deserialize, Deserializer, Serialize};
 use sha2::{Digest, Sha256};
@@ -455,7 +455,7 @@ fn redirect_uri(provider: Provider) -> &'static str {
     }
 }
 
-fn tokens_for(config: &CloudConfig, interactive: bool) -> Result<oauth::Tokens, CloudError> {
+fn tokens_for(config: &CloudConfig, interactive: bool, cancelled: Option<&AtomicBool>) -> Result<oauth::Tokens, CloudError> {
     let provider = config.provider;
     let app = match provider {
         Provider::Dropbox => dropbox_app(config)?,
@@ -499,6 +499,7 @@ fn tokens_for(config: &CloudConfig, interactive: bool) -> Result<oauth::Tokens, 
         scope,
         redirect_uri(provider),
         extra,
+        cancelled,
     )
     .map_err(oauth_error)?;
     stored.oauth = tokens.clone();
@@ -1156,10 +1157,14 @@ impl Drop for VaultCatalog {
 }
 
 pub fn list_vaults(config: CloudConfig, keys: &S3Keys) -> Result<VaultCatalog, CloudError> {
-    list_vaults_for(config, keys, false)
+    list_vaults_cancellable(config, keys, None)
 }
 
-fn list_vaults_for(config: CloudConfig, keys: &S3Keys, allow_missing_bucket: bool) -> Result<VaultCatalog, CloudError> {
+pub(crate) fn list_vaults_cancellable(config: CloudConfig, keys: &S3Keys, cancelled: Option<&AtomicBool>) -> Result<VaultCatalog, CloudError> {
+    list_vaults_for(config, keys, false, cancelled)
+}
+
+fn list_vaults_for(config: CloudConfig, keys: &S3Keys, allow_missing_bucket: bool, cancelled: Option<&AtomicBool>) -> Result<VaultCatalog, CloudError> {
     let mut catalog = VaultCatalog { connection: config, files: Vec::new(), folders: Vec::new() };
     let config = &mut catalog.connection;
     catalog.files = match config.provider {
@@ -1167,7 +1172,7 @@ fn list_vaults_for(config: CloudConfig, keys: &S3Keys, allow_missing_bucket: boo
             if config.dropbox_folder.as_deref().is_some_and(|folder| !crate::backup::valid_dropbox_folder(folder)) {
                 return Err(CloudError::other("Choose a valid Dropbox folder."));
             }
-            let (files, mut folders) = dropbox_list(&tokens_for(config, true)?.access_token, config.dropbox_folder.as_deref())?;
+            let (files, mut folders) = dropbox_list(&tokens_for(config, true, cancelled)?.access_token, config.dropbox_folder.as_deref())?;
             folders.sort_by_key(|folder| folder.name.to_lowercase());
             catalog.folders = folders;
             files
@@ -1184,15 +1189,15 @@ fn list_vaults_for(config: CloudConfig, keys: &S3Keys, allow_missing_bucket: boo
     Ok(catalog)
 }
 
-pub(crate) fn browse_dropbox(config: &CloudConfig, folder: String) -> Result<VaultCatalog, CloudError> {
+pub(crate) fn browse_dropbox(config: &CloudConfig, folder: String, cancelled: Option<&AtomicBool>) -> Result<VaultCatalog, CloudError> {
     let mut next = config.clone();
     next.dropbox_folder = Some(folder);
     next.credential_id = crate::model::new_id(config.provider.id());
     StoredAuth::load(config).save(&next)?;
-    list_vaults(next, &S3Keys::default())
+    list_vaults_cancellable(next, &S3Keys::default(), cancelled)
 }
 
-pub(crate) fn list_sync_location(config: &CloudConfig, keys: &S3Keys) -> Result<VaultCatalog, CloudError> {
+pub(crate) fn list_sync_location(config: &CloudConfig, keys: &S3Keys, cancelled: Option<&AtomicBool>) -> Result<VaultCatalog, CloudError> {
     let mut location = config.clone();
     if location.provider == Provider::ICloud {
         location.account_id = icloud::account(&location)?;
@@ -1207,7 +1212,7 @@ pub(crate) fn list_sync_location(config: &CloudConfig, keys: &S3Keys) -> Result<
         let object = s3_object_key(&location.s3);
         location.s3.key = object.rsplit_once('/').map_or("", |(parent, _)| parent).into();
     }
-    list_vaults_for(location, keys, true)
+    list_vaults_for(location, keys, true, cancelled)
 }
 
 pub(crate) fn connect_from_catalog(
@@ -1321,7 +1326,7 @@ pub fn connect(config: &CloudConfig, keys: Option<&S3Keys>) -> Result<Connected,
             Ok(Connected { config, remote, warning: None })
         }
         Provider::Dropbox => {
-            let tokens = tokens_for(&config, true)?;
+            let tokens = tokens_for(&config, true, None)?;
             config.account = account_label(config.provider);
             config.account_id = tokens.account;
             let expected = config.remote_file_id.starts_with("id:").then_some(config.remote_file_id.as_str());
@@ -1403,7 +1408,7 @@ pub fn download(config: &CloudConfig) -> Result<Option<RemoteFile>, CloudError> 
         Provider::Local => Ok(None),
         Provider::ICloud => icloud::download(config),
         Provider::Dropbox => {
-            let tokens = tokens_for(config, false)?;
+            let tokens = tokens_for(config, false, None)?;
             dropbox_download(&tokens.access_token, &config.dropbox_path(), None)
         }
         Provider::S3 => {
@@ -1438,7 +1443,7 @@ pub fn upload(
         Provider::Local => Err(CloudError::other("No cloud provider is connected.")),
         Provider::ICloud => icloud::upload(config, bytes, precondition),
         Provider::Dropbox => {
-            let tokens = tokens_for(config, false)?;
+            let tokens = tokens_for(config, false, None)?;
             dropbox_upload(
                 &tokens.access_token,
                 &config.dropbox_path(),

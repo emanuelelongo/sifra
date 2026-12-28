@@ -144,7 +144,11 @@ impl Tray {
 }
 
 fn tray_image() -> egui::IconData {
-    eframe::icon_data::from_png_bytes(include_bytes!("../assets/SifraTrayIcon-36.png"))
+    #[cfg(target_os = "linux")]
+    let png = include_bytes!("../assets/SifraTrayIcon-Linux-64.png");
+    #[cfg(not(target_os = "linux"))]
+    let png = include_bytes!("../assets/SifraTrayIcon-36.png");
+    eframe::icon_data::from_png_bytes(png)
         .expect("Sifra tray icon asset is a valid PNG")
 }
 

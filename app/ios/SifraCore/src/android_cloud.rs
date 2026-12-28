@@ -182,7 +182,7 @@ fn action(op: &str, raw: &str, live: Option<&mut SifraSession>, pair: Option<&mu
             let catalog = if request["restore"] == true {
                 cloud::list_vaults(config, &keys)
             } else {
-                cloud::list_sync_location(&config, &keys)
+                cloud::list_sync_location(&config, &keys, None)
             }
             .map_err(|error| error.to_string())?;
             let auth = secrets::load(&catalog.connection.credential_id);

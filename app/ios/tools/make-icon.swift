@@ -148,20 +148,21 @@ func renderToolbarSymbolIcon(size: Int) -> CGImage {
     return output
 }
 
-func renderTrayIcon(size: Int) -> CGImage {
+func renderTrayIcon(size: Int, forLinux: Bool = false) -> CGImage {
     let s = CGFloat(size)
     let ctx = makeContext(size: size)
     let center = CGPoint(x: s * 0.5, y: s * 0.5)
-    ctx.setStrokeColor(cgColor(232, 183, 100))
-    ctx.setLineWidth(s * 0.064)
+    ctx.setStrokeColor(forLinux ? cgColor(255, 255, 255) : cgColor(232, 183, 100))
+    ctx.setLineWidth(s * (forLinux ? 0.085 : 0.064))
     ctx.setLineCap(.round)
-    for radius in [s * 0.335, s * 0.10] {
+    for radius in [s * (forLinux ? 0.365 : 0.335), s * 0.10] {
         ctx.strokeEllipse(in: CGRect(x: center.x - radius, y: center.y - radius,
                                      width: radius * 2, height: radius * 2))
     }
+    let tip = s * (forLinux ? 0.44 : 0.405)
     for angle in [CGFloat.pi / 2, .pi * 7 / 6, .pi * 11 / 6] {
         ctx.move(to: CGPoint(x: center.x + cos(angle) * s * 0.10, y: center.y + sin(angle) * s * 0.10))
-        ctx.addLine(to: CGPoint(x: center.x + cos(angle) * s * 0.405, y: center.y + sin(angle) * s * 0.405))
+        ctx.addLine(to: CGPoint(x: center.x + cos(angle) * tip, y: center.y + sin(angle) * tip))
     }
     ctx.strokePath()
     guard let output = ctx.makeImage() else { fatalError("Could not create tray icon image.") }
@@ -365,6 +366,7 @@ if FileManager.default.fileExists(atPath: androidIcons.path) {
 // In-app BrandIcon (crisp native resolutions for desktop & iOS) & macOS Dock Icon
 let desktopAssets = appRoot.appendingPathComponent("assets")
 writePNG(renderTrayIcon(size: 36), to: desktopAssets.appendingPathComponent("SifraTrayIcon-36.png"))
+writePNG(renderTrayIcon(size: 64, forLinux: true), to: desktopAssets.appendingPathComponent("SifraTrayIcon-Linux-64.png"))
 writePNG(
     renderBadgeIcon(size: 256, appBrand: true),
     to: assets.appendingPathComponent("BrandIcon.imageset/SifraIcon-256.png")

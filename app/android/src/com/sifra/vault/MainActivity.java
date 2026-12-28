@@ -289,7 +289,7 @@ public final class MainActivity extends Activity {
             navigationRow("Restore backup", android.R.drawable.ic_menu_revert, () -> chooseDocument(RESTORE_BACKUP));
         }
         if (welcome) attempt(() -> pendingCloudActions(CloudStore.pending(this)));
-        navigationRow("Import from another password manager", android.R.drawable.ic_menu_upload, this::importFormats);
+        navigationRow("Import from other apps", android.R.drawable.ic_menu_upload, this::importFormats);
     }
 
     private void importFormats() {
@@ -2277,7 +2277,7 @@ public final class MainActivity extends Activity {
         });
         button("Create vault", () -> { lock(); credentials(null, null, false); });
         button("Open vault", () -> openVaultSources(() -> vaultSettings(filter)));
-        button("Import from another password manager", () -> importFormats(() -> vaultSettings(filter)));
+        button("Import from other apps", () -> importFormats(() -> vaultSettings(filter)));
         body = section(settings, "Vault security");
         try {
             String id = (String) Core.run(0, "vaultInfo", selected.getPath());

@@ -693,7 +693,7 @@ private struct VaultSettingsView: View {
                     .disabled(preparingCloudSetup || store.cloudBusy || store.cloudConflict != nil)
             }
             settingsAction("Open vault", icon: "folder") { managedForm = .open }
-            settingsAction("Import from another password manager", icon: "square.and.arrow.down") {
+            settingsAction("Import from other apps", icon: "square.and.arrow.down") {
                 managedForm = .importFormats
             }
         }

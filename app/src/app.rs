@@ -21,6 +21,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 mod mobile;
@@ -249,7 +250,7 @@ mod editor_tests {
         };
         let output = ctx.run(input, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                assert_eq!(picker.show(ui, true), None);
+                assert_eq!(picker.show(ui, true, None), None);
             });
         });
         let visible_folders = output.shapes.iter().filter(|clipped| {
@@ -286,7 +287,7 @@ mod editor_tests {
                             ui.set_width(640.0);
                             ui.spacing_mut().item_spacing.y = 9.0;
                             form_header(ui, "Choose Dropbox folder", "Back", true);
-                            picker.show(ui, true);
+                            picker.show(ui, true, None);
                             form_actions(ui, |ui| {
                                 button_with_icon(ui, "Use this folder", Some(Icon::Check), ButtonTone::Primary);
                             });
@@ -331,6 +332,29 @@ mod editor_tests {
                 }
             }), "{label} was clipped or missing");
         }
+        let form = app.settings.cloud_import_form.as_mut().unwrap();
+        form.dropbox_picker.insert(cloud::VaultCatalog {
+            connection: cloud::CloudConfig {
+                provider: cloud::Provider::Dropbox,
+                dropbox_folder: Some("/Sifra Family".into()),
+                ..Default::default()
+            },
+            files: vec![cloud::VaultFile { id: "family".into(), name: "family.vault".into() }],
+            folders: Vec::new(),
+        });
+        let output = ctx.run(egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 640.0))),
+            time: Some(0.3),
+            ..Default::default()
+        }, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| app.draw_cloud_open_form(ui, false));
+        });
+        let labels: Vec<_> = output.shapes.iter().filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) => Some(text.galley.text()),
+            _ => None,
+        }).collect();
+        assert!(labels.contains(&"family.vault") && labels.contains(&"Download"), "{labels:?}");
+        assert!(!labels.contains(&"Use this folder"));
     }
 
     #[test]
@@ -390,7 +414,7 @@ mod editor_tests {
     }
 
     #[test]
-    fn pairing_keeps_the_same_request_after_a_backdrop_click() {
+    fn pairing_ignores_the_backdrop_and_closes_on_escape() {
         let ctx = egui::Context::default();
         let cc = eframe::CreationContext::_new_kittest(ctx.clone());
         let mut app = SifraApp::new(&cc, Some(PathBuf::new()), false);
@@ -399,7 +423,7 @@ mod editor_tests {
         let request = pairing.request();
         app.show_pairing(Some(pairing), None, None, None);
 
-        let mut draw = |events| {
+        let draw = |app: &mut SifraApp, events| {
             let _ = ctx.run(egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 800.0))),
                 events,
@@ -407,10 +431,10 @@ mod editor_tests {
             }, |ctx| app.draw_pairing(ctx));
         };
         let outside = Pos2::new(10.0, 10.0);
-        draw(vec![]);
-        draw(vec![egui::Event::PointerMoved(outside)]);
+        draw(&mut app, vec![]);
+        draw(&mut app, vec![egui::Event::PointerMoved(outside)]);
         for pressed in [true, false] {
-            draw(vec![egui::Event::PointerButton {
+            draw(&mut app, vec![egui::Event::PointerButton {
                 pos: outside,
                 button: egui::PointerButton::Primary,
                 pressed,
@@ -418,6 +442,14 @@ mod editor_tests {
             }]);
         }
         assert_eq!(app.pairing_panel.as_ref().map(|panel| panel.code.as_str()), Some(request.as_str()));
+        draw(&mut app, vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        assert!(app.pairing_panel.is_none());
     }
 
     #[test]
@@ -521,6 +553,101 @@ mod editor_tests {
         assert!(!app.config.remembers(&available));
         storage::TEST_CONFIG_DIR.set(None);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn import_from_other_apps_opens_from_app_settings_and_about() {
+        for tab in [SettingsTab::App, SettingsTab::About] {
+            let ctx = egui::Context::default();
+            let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+            let mut app = SifraApp::new(&cc, Some(PathBuf::new()), false);
+            app.settings_tab = tab;
+            let draw = |app: &mut SifraApp, events| ctx.run(egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 800.0))),
+                events,
+                ..Default::default()
+            }, |ctx| app.draw_settings(ctx));
+            let output = draw(&mut app, vec![]);
+            let pos = output.shapes.iter().find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == "Import from other apps" =>
+                    Some(text.visual_bounding_rect().center()),
+                _ => None,
+            }).expect("Import from other apps button");
+            let click = |pressed| egui::Event::PointerButton {
+                pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
+            };
+            draw(&mut app, vec![egui::Event::PointerMoved(pos), click(true)]);
+            draw(&mut app, vec![click(false)]);
+            let output = draw(&mut app, vec![]);
+            assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
+                egui::Shape::Text(text) if text.galley.text() == "Import passwords")));
+        }
+    }
+
+    #[test]
+    fn create_vault_dialog_shows_the_recovery_words_step() {
+        let ctx = egui::Context::default();
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut app = SifraApp::new(&cc, Some(PathBuf::new()), false);
+        app.settings_tab = SettingsTab::Vault;
+        app.settings.vault_form = Some(ManagedVaultForm {
+            create: true,
+            name: "test".into(),
+            ..Default::default()
+        });
+        let draw = |app: &mut SifraApp, events| ctx.run(egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 800.0))),
+            events,
+            ..Default::default()
+        }, |ctx| app.draw_settings(ctx));
+        draw(&mut app, vec![]);
+        let output = draw(&mut app, vec![]);
+        let pos = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == "Continue" => Some(text.visual_bounding_rect().center()),
+            _ => None,
+        }).expect("Continue button");
+        let click = |pressed| egui::Event::PointerButton {
+            pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
+        };
+        draw(&mut app, vec![egui::Event::PointerMoved(pos), click(true)]);
+        draw(&mut app, vec![click(false)]);
+        let form = app.settings.vault_form.as_ref().unwrap();
+        assert_eq!(form.recovery.words.split_whitespace().count(), 24);
+        assert!(!form.recovery.saved);
+        let output = draw(&mut app, vec![]);
+        assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Text(text) if text.galley.text() == "I saved the Recovery Words")));
+    }
+
+    #[test]
+    fn last_unlinked_vault_offers_deletion_without_an_active_vault() {
+        let cc = eframe::CreationContext::_new_kittest(egui::Context::default());
+        let dir = crypto::key_file().unwrap().parent().unwrap().to_owned();
+        storage::TEST_CONFIG_DIR.set(Some(dir.clone()));
+        let path = dir.join("family.vault");
+        let mut app = SifraApp::new(&cc, None, false);
+        app.onboarding.file_text = path.to_string_lossy().into_owned();
+        app.onboarding.password = "local password".into();
+        app.onboarding.confirm = "local password".into();
+        app.onboarding.require_master_password = true;
+        app.create_vault();
+        let profile = std::mem::take(&mut app.config.vault);
+        let id = profile.vault_id.clone();
+        app.config.recent_vaults.push(profile);
+        std::fs::write(&path, b"unrelated file").unwrap();
+        app.settings_tab = SettingsTab::Vault;
+        app.settings.selected_unlinked = Some(id.clone());
+        let output = cc.egui_ctx.run(egui::RawInput::default(), |ctx| app.draw_settings(ctx));
+        assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Text(text) if text.galley.text() == "Delete vault")));
+        let target = || VaultDeletionTarget::Unlinked { path: path.clone(), identity: id.clone() };
+        assert!(app.delete_settings_vault(target(), Some("local password")).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"unrelated file");
+        std::fs::write(&path, b"SIFR1BOX legacy fixture").unwrap();
+        app.delete_settings_vault(target(), Some("local password")).unwrap();
+        assert!(storage::load_config().recent_vaults.is_empty());
+        assert!(!path.exists());
+        storage::TEST_CONFIG_DIR.set(None);
     }
 
     #[test]
@@ -1862,7 +1989,7 @@ impl DropboxFolderPicker {
         }
     }
 
-    fn show(&mut self, ui: &mut egui::Ui, inline: bool) -> Option<String> {
+    fn show(&mut self, ui: &mut egui::Ui, inline: bool, mut selection: Option<&mut std::collections::BTreeSet<usize>>) -> Option<String> {
         let catalog = self.selected_catalog()?;
         let mut destination = None;
         ui.horizontal_wrapped(|ui| {
@@ -1896,14 +2023,17 @@ impl DropboxFolderPicker {
             .stroke(Stroke::new(1.0_f32, theme::c_border()))
             .corner_radius(8)
             .inner_margin(8);
+        let file_count = selection.as_ref().map_or(0, |_| catalog.files.len());
+        let row_count = catalog.folders.len() + file_count;
         frame.show(ui, |ui| {
-            if catalog.folders.is_empty() {
+            if row_count == 0 {
                 ui.set_min_width(ui.available_width());
-                ui.label(RichText::new("No subfolders").color(theme::c_dim()));
+                let message = if selection.is_some() { "No vault files or subfolders" } else { "No subfolders" };
+                ui.label(RichText::new(message).color(theme::c_dim()));
                 return;
             }
             let row_gap = 2.0;
-            let rows_height = catalog.folders.len() as f32 * (NAV_ROW_HEIGHT + row_gap) - row_gap;
+            let rows_height = row_count as f32 * (NAV_ROW_HEIGHT + row_gap) - row_gap;
             let list_height = height.min(rows_height);
             ui.set_height(list_height);
             egui::ScrollArea::vertical()
@@ -1913,6 +2043,14 @@ impl DropboxFolderPicker {
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = row_gap;
+                    if let Some(selection) = selection.as_deref_mut() {
+                        for (index, file) in catalog.files.iter().enumerate() {
+                            let selected = selection.contains(&index);
+                            if SifraApp::settings_nav_row(ui, &file.name, None, Icon::Safe, selected).clicked() {
+                                if selected { selection.remove(&index); } else { selection.insert(index); }
+                            }
+                        }
+                    }
                     for folder in &catalog.folders {
                         let row = SifraApp::settings_nav_row(ui, &folder.name, None, Icon::Folder, false);
                         icons::paint(ui.painter(), Rect::from_center_size(
@@ -1922,13 +2060,17 @@ impl DropboxFolderPicker {
                     }
                 });
         });
-        destination.and_then(|path| self.enter(path))
+        if let Some(path) = destination.filter(|path| path != &self.current) {
+            if let Some(selection) = selection { selection.clear(); }
+            return self.enter(path);
+        }
+        None
     }
 }
 
 enum VaultDeletionTarget {
     Linked { path: PathBuf, identity: String },
-    Unlinked(String),
+    Unlinked { path: PathBuf, identity: String },
 }
 
 const VAULT_DELETION_WARNING: &str =
@@ -1937,7 +2079,7 @@ const VAULT_DELETION_WARNING: &str =
 struct UnlinkedVault {
     id: String,
     name: String,
-    other_devices: usize,
+    path: PathBuf,
 }
 
 struct LockedVaultRemoval {
@@ -1994,6 +2136,7 @@ enum TrashUpdate {
 #[derive(Default)]
 struct BackupForm {
     restore: bool,
+    restore_path: Option<PathBuf>,
     path: String,
     password: zeroize::Zeroizing<String>,
     confirmation: zeroize::Zeroizing<String>,
@@ -2044,6 +2187,7 @@ struct SettingsState {
     delete_error: Option<String>,
     changing_master_password: bool,
     dropbox_connect_picker: DropboxFolderPicker,
+    browser_cancel: Option<Arc<AtomicBool>>,
     dropbox_full: bool,
     verify_recovery_words: Option<VerifyRecoveryWords>,
     vault_protection: Option<VaultProtectionForm>,
@@ -2132,6 +2276,7 @@ impl SettingsState {
             delete_error: None,
             changing_master_password: false,
             dropbox_connect_picker: DropboxFolderPicker::default(),
+            browser_cancel: None,
             dropbox_full: false,
             verify_recovery_words: None,
             vault_protection: None,
@@ -2401,12 +2546,22 @@ enum CloudJob {
     Push(cloud::CloudConfig, Vec<u8>, String, cloud::Precondition, u8),
 }
 
-fn spawn_cloud_job(job: CloudJob) -> std::sync::mpsc::Receiver<CloudEvent> {
+impl CloudJob {
+    fn may_open_browser(&self) -> bool {
+        match self {
+            Self::PrepareRecovery(config, _) | Self::ListVaults(config, _) => config.provider == cloud::Provider::Dropbox,
+            Self::BrowseDropbox(..) => true,
+            _ => false,
+        }
+    }
+}
+
+fn spawn_cloud_job(job: CloudJob, cancelled: Option<Arc<AtomicBool>>) -> std::sync::mpsc::Receiver<CloudEvent> {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let event = match job {
             CloudJob::PrepareRecovery(cfg, keys) => {
-                let catalog = cloud::list_sync_location(&cfg, &keys);
+                let catalog = cloud::list_sync_location(&cfg, &keys, cancelled.as_deref());
                 CloudEvent::RecoveryCatalog(cfg, catalog)
             }
             CloudJob::ConnectVault(cfg, catalog) => {
@@ -2414,15 +2569,15 @@ fn spawn_cloud_job(job: CloudJob) -> std::sync::mpsc::Receiver<CloudEvent> {
                 cloud::disconnect(&catalog);
                 CloudEvent::Connected(result, ConnectPurpose::Settings)
             }
-            CloudJob::ListVaults(cfg, keys) => CloudEvent::Catalog(cloud::list_vaults(cfg, &keys)),
+            CloudJob::ListVaults(cfg, keys) => CloudEvent::Catalog(cloud::list_vaults_cancellable(cfg, &keys, cancelled.as_deref())),
             CloudJob::JoinICloud(cfg, url) => CloudEvent::Catalog(
                 cloud::icloud::join(&url, &cfg).and_then(|()| cloud::list_vaults(cfg, &Default::default()))
             ),
             #[cfg(target_os = "macos")]
             CloudJob::ManageICloudSharing(cfg, title) => CloudEvent::ICloudSharing(cloud::icloud::show_sharing(&cfg, &title)),
             CloudJob::BrowseDropbox(cfg, folder, connecting) => {
-                let result = if let Some(folder) = folder { cloud::browse_dropbox(&cfg, folder) }
-                    else { cloud::list_vaults(cfg, &cloud::S3Keys::default()) };
+                let result = if let Some(folder) = folder { cloud::browse_dropbox(&cfg, folder, cancelled.as_deref()) }
+                    else { cloud::list_vaults_cancellable(cfg, &cloud::S3Keys::default(), cancelled.as_deref()) };
                 if connecting { CloudEvent::DropboxConnectCatalog(result) }
                 else { CloudEvent::Catalog(result) }
             }
@@ -2618,6 +2773,8 @@ struct PairingPanel {
     code: String,
     scanned: Option<String>,
     #[cfg(target_os = "linux")]
+    qr_image_path: Option<String>,
+    #[cfg(target_os = "linux")]
     keyring_unlock: Option<std::sync::mpsc::Receiver<Result<crate::vault_file::VaultKey, String>>>,
     #[cfg(target_os = "macos")]
     camera: Option<PairingCamera>,
@@ -2628,7 +2785,7 @@ struct PairingPanel {
     error: Option<String>,
 }
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn read_qr_image(path: &Path, prefix: &str) -> Result<String, String> {
     let metadata = std::fs::metadata(path).map_err(|error| error.to_string())?;
     if !metadata.is_file() {
@@ -3620,7 +3777,8 @@ impl SifraApp {
 
     fn begin_cloud_open(&mut self, form: &CloudImportForm, restoring_primary: bool) -> Result<(), String> {
         self.check_cloud_open(restoring_primary)?;
-        let catalog = form.catalog.as_ref().ok_or("Load the cloud vaults first.")?;
+        let catalog = form.catalog.as_ref().or_else(|| form.dropbox_picker.selected_catalog())
+            .ok_or("Load the cloud vaults first.")?;
         let mut files = Vec::new();
         let mut names = std::collections::HashSet::new();
         for index in &form.selection {
@@ -3667,7 +3825,7 @@ impl SifraApp {
         }
         self.cloud_busy = true;
         self.last_cloud_check = Instant::now();
-        self.cloud_rx = Some(spawn_cloud_job(CloudJob::Check(cfg, retries)));
+        self.cloud_rx = Some(spawn_cloud_job(CloudJob::Check(cfg, retries), None));
     }
 
     fn queue_cloud_push(&mut self, retries: u8) {
@@ -3718,12 +3876,40 @@ impl SifraApp {
             fingerprint,
             precondition,
             retries,
-        )));
+        ), None));
     }
 
     fn queue_foreground_cloud_job(&mut self, job: CloudJob) {
         self.cloud_foreground = true;
         self.queued_cloud_job = Some(job);
+    }
+
+    fn draw_browser_cancel(&mut self, ui: &mut egui::Ui) -> bool {
+        let queued = self.queued_cloud_job.as_ref().is_some_and(CloudJob::may_open_browser);
+        let running = self.settings.browser_cancel.as_ref();
+        if !queued && running.is_none() { return false; }
+        let cancelling = running.is_some_and(|flag| flag.load(Ordering::Relaxed));
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(if cancelling { "Cancelling Dropbox sign-in…" } else { "Connecting to Dropbox…" });
+            if ui.add_enabled(!cancelling, egui::Button::new("Cancel sign-in")).clicked() {
+                self.cancel_browser_sign_in();
+            }
+        });
+        true
+    }
+
+    fn cancel_browser_sign_in(&mut self) {
+        if self.queued_cloud_job.as_ref().is_some_and(CloudJob::may_open_browser) {
+            self.queued_cloud_job = None;
+            self.cloud_foreground = false;
+        } else if let Some(flag) = &self.settings.browser_cancel {
+            flag.store(true, Ordering::Relaxed);
+        } else {
+            return;
+        }
+        self.settings.vault_notice = None;
+        self.settings.cloud_ok = None;
     }
 
     fn finish_cloud_requests(&mut self) {
@@ -3742,7 +3928,9 @@ impl SifraApp {
                 return;
             }
             self.cloud_busy = true;
-            self.cloud_rx = Some(spawn_cloud_job(job));
+            let cancelled = job.may_open_browser().then(|| Arc::new(AtomicBool::new(false)));
+            self.settings.browser_cancel = cancelled.clone();
+            self.cloud_rx = Some(spawn_cloud_job(job, cancelled));
         }
     }
 
@@ -3760,7 +3948,8 @@ impl SifraApp {
             Ok(event) => {
                 self.cloud_busy = false;
                 self.cloud_foreground = self.queued_cloud_job.is_some();
-                if !self.cloud_disconnect_pending {
+                let cancelled = self.settings.browser_cancel.take().is_some_and(|flag| flag.load(Ordering::Relaxed));
+                if !cancelled && !self.cloud_disconnect_pending {
                     self.handle_cloud_event(event);
                 }
             }
@@ -3772,7 +3961,9 @@ impl SifraApp {
             Err(TryRecvError::Disconnected) => {
                 self.cloud_busy = false;
                 self.cloud_foreground = self.queued_cloud_job.is_some();
-                self.settings.cloud_error = Some("The cloud helper stopped unexpectedly.".into());
+                if !self.settings.browser_cancel.take().is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+                    self.settings.cloud_error = Some("The cloud helper stopped unexpectedly.".into());
+                }
             }
         }
         self.finish_cloud_requests();
@@ -4940,6 +5131,8 @@ impl SifraApp {
             receiver, receiving_path, sender, cloud_import, show_reply: false, loading_access: false, blurred_reply: None,
             started: Instant::now(), scanned: None,
             #[cfg(target_os = "linux")]
+            qr_image_path: None,
+            #[cfg(target_os = "linux")]
             keyring_unlock: None,
             #[cfg(target_os = "macos")]
             camera: None,
@@ -4992,7 +5185,7 @@ impl SifraApp {
         let camera_active = panel.camera.is_some();
         #[cfg(not(target_os = "macos"))]
         let camera_active = false;
-        form_modal(ctx, "vault-pairing").show(ctx, |ui| {
+        let modal = form_modal(ctx, "vault-pairing").show(ctx, |ui| {
             set_form_width(ui, if camera_active { 560.0 } else { 460.0 });
             let header = ui.vertical(|ui| {
                 let title = panel.sender.as_ref().map_or_else(
@@ -5015,7 +5208,12 @@ impl SifraApp {
             egui::ScrollArea::vertical()
                 .max_height((ctx.content_rect().height() - 130.0).max(100.0))
                 .show(ui, |ui| {
-                    if receiving {
+                    if receiving && panel.scanned.is_some() {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("✓").color(theme::c_accent()));
+                            ui.label(theme::heading("Vault access QR code loaded", 15.0));
+                        });
+                    } else if receiving {
                         ui.label(theme::heading("1. Share pairing request", 15.0));
                         if !panel.loading_access {
                             ui.vertical_centered(|ui| {
@@ -5107,7 +5305,7 @@ impl SifraApp {
                                         }
                                     }
                                     #[cfg(any(target_os = "macos", target_os = "windows"))]
-                                    if ui.add_sized([108.0, 32.0], egui::Button::new("Local file")).clicked() {
+                                    if ui.button("Load from file").clicked() {
                                         if let Some(path) = rfd::FileDialog::new()
                                             .add_filter("QR image", &["png", "jpg", "jpeg", "webp"])
                                             .pick_file()
@@ -5115,10 +5313,25 @@ impl SifraApp {
                                             imported = Some(read_qr_image(&path, pairing_qr_prefix(receiving)));
                                         }
                                     }
+                                    #[cfg(target_os = "linux")]
+                                    if ui.button("Load from file").clicked() {
+                                        match pick_linux_file("Load QR image", "QR images | *.png *.jpg *.jpeg *.webp") {
+                                            Ok(Some(path)) => imported = Some(read_qr_image(&path, pairing_qr_prefix(receiving))),
+                                            Ok(None) => {}
+                                            Err(_) => { panel.qr_image_path = Some(String::new()); }
+                                        }
+                                    }
                                     if ui.add_sized([108.0, 32.0], egui::Button::new("Clipboard")).clicked() {
                                         imported = Some(read_qr_clipboard(pairing_qr_prefix(receiving)));
                                     }
                                 });
+                                #[cfg(target_os = "linux")]
+                                if let Some(path) = panel.qr_image_path.as_mut() {
+                                    settings_text(ui, "QR image path", path, "pairing-qr-image-path", false);
+                                    if ui.add_enabled(!path.trim().is_empty(), egui::Button::new("Load QR image")).clicked() {
+                                        imported = Some(read_qr_image(&storage::expand_tilde(path), pairing_qr_prefix(receiving)));
+                                    }
+                                }
                                 if let Some(result) = imported {
                                     #[cfg(target_os = "macos")]
                                     { panel.camera = None; }
@@ -5164,15 +5377,11 @@ impl SifraApp {
                 if receiving && panel.loading_access && panel.scanned.is_some() {
                     let label = if panel.recover_remote { "Recover vault" } else { "Add vault" };
                     submit = button_with_icon(ui, label, None, ButtonTone::Primary);
-                    if ui.button("Load QR code again").clicked() {
-                        panel.scanned = None;
-                        panel.error = None;
-                    }
                 }
                 close = ui.button("Cancel").clicked();
             });
         });
-        if close { return; }
+        if close || modal_escape(&modal) { return; }
         #[cfg(target_os = "linux")]
         if submit && receiving && !panel.recover_remote && self.local_archive_key.is_none()
             && keyring_archive.is_none() && self.keychain_selected()
@@ -5360,6 +5569,9 @@ impl SifraApp {
         self.edit = None;
         self.nerd = None;
         self.mode = Mode::View;
+        if let Some(flag) = &self.settings.browser_cancel {
+            flag.store(true, Ordering::Relaxed);
+        }
         self.settings = SettingsState::new();
         self.generator.close();
         self.totp_editor = None;
@@ -7421,7 +7633,7 @@ impl SifraApp {
                 ui.label(BACKUP_RESTORE_BLOCKED);
                 ui.button("OK").clicked()
             });
-            if !dialog.inner { self.backup_form = Some(form); }
+            if !dialog.inner && !modal_escape(&dialog) { self.backup_form = Some(form); }
             return;
         }
         if let Some(mut sync) = form.sync.take() {
@@ -7441,7 +7653,7 @@ impl SifraApp {
         let title = if form.restore { "Restore backup" } else { "Create backup" };
         let mut submit = false;
         let mut cancel = false;
-        form_modal(ctx, "sifra-backup").show(ctx, |ui| {
+        let modal = form_modal(ctx, "sifra-backup").show(ctx, |ui| {
             set_form_width(ui, 500.0);
             ui.label(theme::heading(title, 19.0));
             if let Some(sync) = &form.sync {
@@ -7453,11 +7665,23 @@ impl SifraApp {
                 ctx.request_repaint_after(Duration::from_millis(150));
                 return;
             }
-            if HAS_NATIVE_PICKER {
-                if ui.button(if form.restore { "Choose backup" } else { "Choose where to save" }).clicked() {
-                    let path = if form.restore { pick_backup_file() }
-                        else { pick_export_file("Sifra backup", "Sifra Backup.sifrabackup", "sifrabackup") };
-                    if let Some(path) = path {
+            if form.restore {
+                ui.label("Restores local vaults from a Sifra backup. For cloud vaults, Sifra restores their locations so you can reconnect and download them.");
+                ui.label("Use the passphrase you set when creating the backup. It also unlocks the restored local vaults.");
+                if ui.button("Choose backup").clicked() {
+                    match pick_backup_file() {
+                        Ok(Some(path)) => {
+                            form.restore_path = Some(path);
+                            form.error = None;
+                        }
+                        Ok(None) => {}
+                        Err(error) => form.error = Some(error),
+                    }
+                }
+                if let Some(path) = &form.restore_path { ui.label(file_name(path)); }
+            } else if HAS_NATIVE_PICKER {
+                if ui.button("Choose where to save").clicked() {
+                    if let Some(path) = pick_export_file("Sifra backup", "Sifra Backup.sifrabackup", "sifrabackup") {
                         form.path = storage::pretty_path(&path);
                     }
                 }
@@ -7472,15 +7696,16 @@ impl SifraApp {
             }
             if let Some(error) = &form.error { error_line(ui, error); }
             ui.horizontal(|ui| {
-                submit = ui.add_enabled(!form.path.trim().is_empty() && !form.password.is_empty(), egui::Button::new(title)).clicked();
+                let has_file = if form.restore { form.restore_path.is_some() } else { !form.path.trim().is_empty() };
+                submit = ui.add_enabled(has_file && !form.password.is_empty(), egui::Button::new(title)).clicked();
                 cancel = ui.button("Cancel").clicked();
             });
         });
-        if cancel { return; }
+        if cancel || modal_escape(&modal) { return; }
         if submit {
             form.error = None;
-            if form.restore {
-                match self.restore_desktop_backup(&storage::expand_tilde(&form.path), &form.password) {
+            if let Some(path) = &form.restore_path {
+                match self.restore_desktop_backup(path, &form.password) {
                     Ok(()) => {
                         let message = if self.screen == Screen::Locked { "Backup restored. Unlock with the backup passphrase." }
                             else { "Backup restored." };
@@ -7580,7 +7805,10 @@ impl SifraApp {
                 }
             });
         });
-        let escape = ctx.input(|input| input.key_pressed(egui::Key::Escape));
+        let escape = self.backup_form.is_none()
+            && ctx.memory(|memory| memory.top_modal_layer().is_none())
+            && !egui::Popup::is_any_open(ctx)
+            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         if !busy && self.locked_settings.authentication.is_none() && (close || escape) {
             self.locked_settings = LockedVaultSettings::default();
             self.unlock_focus_done = false;
@@ -8669,12 +8897,36 @@ fn pick_import_file() -> Option<PathBuf> {
 
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-fn pick_backup_file() -> Option<PathBuf> {
-    rfd::FileDialog::new().add_filter("Sifra backup", &["sifrabackup"]).pick_file()
+fn pick_backup_file() -> Result<Option<PathBuf>, String> {
+    Ok(rfd::FileDialog::new().add_filter("Sifra backup", &["sifrabackup"]).pick_file())
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn pick_backup_file() -> Option<PathBuf> { None }
+#[cfg(target_os = "linux")]
+fn pick_backup_file() -> Result<Option<PathBuf>, String> {
+    pick_linux_file("Choose Sifra backup", "Sifra backup | *.sifrabackup")
+}
+
+#[cfg(target_os = "linux")]
+fn pick_linux_file(title: &str, filter: &str) -> Result<Option<PathBuf>, String> {
+    use std::os::unix::ffi::OsStrExt;
+
+    match std::process::Command::new("zenity")
+        .args(["--file-selection", "--title", title, "--file-filter", filter])
+        .output()
+    {
+        Ok(output) if output.status.success() => {
+            let path = output.stdout.strip_suffix(b"\n").unwrap_or(&output.stdout);
+            Ok(Some(PathBuf::from(std::ffi::OsStr::from_bytes(path))))
+        }
+        Ok(output) if output.status.code() == Some(1) => Ok(None),
+        _ => Err("Could not open the file picker. Make sure Zenity is installed and try again.".into()),
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+fn pick_backup_file() -> Result<Option<PathBuf>, String> {
+    Err("The backup file picker is unavailable on this platform.".into())
+}
 
 fn file_name(path: &Path) -> String {
     path.file_name()
@@ -9629,10 +9881,10 @@ impl SifraApp {
                 });
             }
             self.settings_export_card(ui);
-            if !self.demo && !self.config.vault.vault_id.is_empty() {
+            if !self.demo && (selected_unlinked.is_some() || !self.config.vault.vault_id.is_empty()) {
                 Self::settings_group(ui, |ui| {
                     ui.label(theme::heading("Danger Zone", 16.0));
-                    self.draw_vault_deletion(ui, &unlinked);
+                    self.draw_vault_deletion(ui, selected_unlinked);
                 });
             }
         });
@@ -9728,6 +9980,9 @@ impl SifraApp {
                 self.settings_cloud_setup(ui, provider, busy, flags);
             }
 
+            if self.settings.cloud_import_form.is_none() && self.settings.dropbox_connect_picker.catalogs.is_empty() {
+                self.draw_browser_cancel(ui);
+            }
             if let Some(err) = &self.settings.cloud_error {
                 error_line(ui, err);
             } else if let Some(warn) = &self.settings.cloud_warning {
@@ -9752,17 +10007,22 @@ impl SifraApp {
             let mut next = None;
             let mut choose = false;
             let mut cancel = false;
-            form_modal(ui.ctx(), "connect-dropbox-folder").show(ui.ctx(), |ui| {
+            let modal = form_modal(ui.ctx(), "connect-dropbox-folder").show(ui.ctx(), |ui| {
                 set_form_width(ui, 650.0);
                 cancel = form_header(ui, "Choose Dropbox folder", "Cancel", !self.cloud_foreground);
+                self.draw_browser_cancel(ui);
                 if let Some(error) = &self.settings.cloud_error { error_line(ui, error); }
                 ui.add_enabled_ui(!self.cloud_foreground, |ui| {
-                    next = picker.show(ui, false);
+                    next = picker.show(ui, false, None);
                     choose = form_actions(ui, |ui| ui.add_enabled_ui(picker.selected_catalog().is_some(), |ui| {
                         button_with_icon(ui, "Use this folder", Some(Icon::Check), ButtonTone::Primary)
                     }).inner);
                 });
             });
+            if modal_escape(&modal) {
+                if self.cloud_foreground { self.cancel_browser_sign_in(); }
+                else { cancel = true; }
+            }
             if let Some(catalog) = choose.then(|| picker.take_selected()).flatten() {
                 self.settings.cloud_error = None;
                 self.connect_selected_vault(catalog.connection.clone(), catalog);
@@ -9779,7 +10039,7 @@ impl SifraApp {
         if self.settings.disconnect_confirm {
             let mut disconnect = false;
             let mut cancel = false;
-            egui::Modal::new(Id::new("disconnect-cloud")).show(ui.ctx(), |ui| {
+            let modal = egui::Modal::new(Id::new("disconnect-cloud")).show(ui.ctx(), |ui| {
                 ui.set_width(380.0);
                 ui.label(theme::heading("Disconnect cloud storage?", 17.0));
                 ui.add_space(8.0);
@@ -9805,7 +10065,7 @@ impl SifraApp {
                 self.settings.disconnect_confirm = false;
                 self.cloud_disconnect_pending = true;
                 self.finish_cloud_requests();
-            } else if cancel {
+            } else if cancel || modal_escape(&modal) {
                 self.settings.disconnect_confirm = false;
             }
         }
@@ -9924,7 +10184,7 @@ impl SifraApp {
                 unlinked.insert(profile.vault_id.clone(), UnlinkedVault {
                     id: profile.vault_id.clone(),
                     name: file_name(Path::new(&profile.vault_path)),
-                    other_devices: 0,
+                    path: PathBuf::from(&profile.vault_path),
                 });
             }
         }
@@ -10027,18 +10287,37 @@ impl SifraApp {
     fn delete_settings_vault(&mut self, target: VaultDeletionTarget, password: Option<&str>) -> Result<(), String> {
         self.check_vault_deletion(&target)?;
         if let Some(password) = password { crypto::verify_password(password)?; }
-        if let VaultDeletionTarget::Unlinked(id) = &target {
+        if let VaultDeletionTarget::Unlinked { path, identity } = &target {
             if password.is_none() && !self.uses_keychain() { return Err("Enter the local master password.".into()); }
-            if !self.unlinked_settings_vaults().iter().any(|item| &item.id == id) {
-                return Err("This vault is linked again. Select it before deleting.".into());
+            if !self.unlinked_settings_vaults().iter().any(|item| &item.id == identity && &item.path == path) {
+                return Err("The selected vault changed. Reopen Settings before deleting.".into());
             }
-            self.remove_saved_vault_password(id, true)?;
-            let _ = crate::trash::clear_vault(id);
-            let profiles: Vec<_> = std::iter::once(&self.config.vault).chain(&self.config.recent_vaults)
-                .filter(|profile| &profile.vault_id == id).cloned().collect();
-            for profile in profiles {
-                let path = PathBuf::from(&profile.vault_path);
-                self.forget_deleted_vault_profile(&profile, &path);
+            let mut profiles = std::iter::once(&self.config.vault).chain(&self.config.recent_vaults);
+            let profile = profiles.clone()
+                .find(|profile| &profile.vault_id == identity && Path::new(&profile.vault_path) == path)
+                .ok_or("The selected vault changed.")?.clone();
+            match std::fs::symlink_metadata(path) {
+                Ok(metadata) => {
+                    if !metadata.is_file()
+                        || profiles.clone().any(|profile| &profile.vault_id != identity && Path::new(&profile.vault_path) == path)
+                        || !std::fs::read(path).is_ok_and(|bytes| bytes.starts_with(b"SIFR1BOX"))
+                    {
+                        return Err("Sifra could not verify the vault at this path. Check the file before deleting it.".into());
+                    }
+                    std::fs::remove_file(path).map_err(|error| format!("Could not delete the vault file: {error}"))?;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(format!("Could not check the vault file: {error}")),
+            }
+            if !profiles.any(|profile| &profile.vault_id == identity && Path::new(&profile.vault_path) != path) {
+                self.remove_saved_vault_password(identity, true)?;
+                let _ = crate::trash::clear_vault(identity);
+            }
+            self.forget_deleted_vault_profile(&profile, path);
+            self.config.unlinked_vault_paths.retain(|candidate| Path::new(candidate) != path);
+            if self.vault_path == *path && self.vault.is_some() {
+                self.lock();
+                self.select_locked_display_vault();
             }
             return storage::save_config(&self.config);
         }
@@ -10534,7 +10813,8 @@ impl SifraApp {
             }
         });
         ui.add_enabled_ui(!busy, |ui| {
-            if button_with_icon(ui, "Import from another password manager", Some(Icon::ArrowRight), ButtonTone::Secondary) {
+            if button_with_icon(ui, "Import from other apps", Some(Icon::ArrowRight), ButtonTone::Secondary) {
+                self.settings_tab = SettingsTab::Vault;
                 self.settings.clear_vault_forms();
                 self.settings.vault_error = None;
                 self.settings.vault_notice = None;
@@ -10550,23 +10830,13 @@ impl SifraApp {
             let batch_count = form.additional_downloads.len() + 1;
             let mut use_words = false;
             let mut pair = false;
-            let mut back = false;
-            form_modal(ui.ctx(), "downloaded-cloud-vault").show(ui.ctx(), |ui| {
+            let mut go_back = false;
+            let modal = form_modal(ui.ctx(), "downloaded-cloud-vault").show(ui.ctx(), |ui| {
                 set_form_width(ui, 520.0);
                 let heading = if batch_count > 1 { format!("Restore {batch_count} vaults") }
                     else { format!("Open {}", file_name(&download.path)) };
-                let go_back = form_header(ui, &heading, "Back", true);
-                if go_back && form.recovering && batch_count == 1 {
-                    form.recovering = false;
-                    form.password.zeroize();
-                    self.onboarding.password.zeroize();
-                    self.onboarding.confirm.zeroize();
-                    self.settings.vault_error = None;
-                    return;
-                } else if go_back {
-                    back = true;
-                    return;
-                }
+                go_back = form_header(ui, &heading, "Back", true);
+                if go_back { return; }
                 if form.recovering {
                     if batch_count > 1 {
                         ui.label("Restore vaults with different Recovery Words individually.");
@@ -10592,6 +10862,15 @@ impl SifraApp {
                 }
                 if let Some(error) = &self.settings.vault_error { error_line(ui, error); }
             });
+            let mut back = go_back || modal_escape(&modal);
+            if back && form.recovering && batch_count == 1 {
+                back = false;
+                form.recovering = false;
+                form.password.zeroize();
+                self.onboarding.password.zeroize();
+                self.onboarding.confirm.zeroize();
+                self.settings.vault_error = None;
+            }
             if use_words && batch_count > 1 {
                 match self.restore_cloud_batch(&mut download, &mut form.additional_downloads, &form.password) {
                     Ok(()) => return,
@@ -10646,36 +10925,19 @@ impl SifraApp {
         let mut dropbox_next = None;
         let mut join_icloud = None;
         let mut cancel = false;
+        let mut go_back = false;
         let choosing_folder = form.choosing_dropbox_folder();
+        let folder_list = form.catalog.as_ref().is_some_and(|catalog| {
+            matches!(form.config.provider, cloud::Provider::S3 | cloud::Provider::ICloud)
+                || catalog.connection.dropbox_folder.is_some()
+        });
         let mut controls = |ui: &mut egui::Ui| {
-            let folder_list = form.catalog.as_ref().is_some_and(|catalog| {
-                matches!(form.config.provider, cloud::Provider::S3 | cloud::Provider::ICloud)
-                    || catalog.connection.dropbox_folder.is_some()
-            });
             ui.spacing_mut().item_spacing.y = 9.0;
-            let heading = if choosing_folder { "Choose Dropbox folder" } else { "Open vault" };
             let returning = folder_list || choosing_folder;
-            if form_header(ui, heading, if returning { "Back" } else { "Cancel" }, !busy) {
-                if folder_list {
-                    if let Some(catalog) = form.catalog.take().filter(|catalog| {
-                        form.pending_backup.is_none() && catalog.connection.dropbox_folder.is_some()
-                    }) { form.dropbox_picker.insert(catalog); }
-                    form.selection.clear();
-                    form.password.zeroize();
-                    self.settings.vault_error = None;
-                    self.settings.vault_notice = None;
-                } else if choosing_folder {
-                    form.clear_catalog();
-                    form.password.zeroize();
-                    self.settings.vault_error = None;
-                    self.settings.vault_notice = None;
-                } else {
-                    cancel = true;
-                }
-                return;
-            }
+            go_back = form_header(ui, "Open vault", if returning { "Back" } else { "Cancel" }, !busy);
+            if go_back { return; }
             if let Some(error) = &self.settings.vault_error { error_line(ui, error); }
-            if busy {
+            if busy && !self.draw_browser_cancel(ui) {
                 ui.horizontal(|ui| {
                     ui.spinner();
                     if let Some(message) = &self.settings.vault_notice { ui.label(message); }
@@ -10683,12 +10945,11 @@ impl SifraApp {
             }
             ui.add_enabled_ui(!busy, |ui| {
                 if choosing_folder {
-                    dropbox_next = form.dropbox_picker.show(ui, restoring_primary);
-                    if form_actions(ui, |ui| ui.add_enabled_ui(form.dropbox_picker.selected_catalog().is_some(), |ui| {
-                        button_with_icon(ui, "Use this folder", Some(Icon::Check), ButtonTone::Primary)
-                    }).inner) {
-                        form.catalog = form.dropbox_picker.take_selected();
-                        self.settings.vault_error = None;
+                    dropbox_next = form.dropbox_picker.show(ui, restoring_primary, Some(&mut form.selection));
+                    if form.dropbox_picker.selected_catalog().is_some_and(|catalog| !catalog.files.is_empty()) {
+                        open = form_actions(ui, |ui| ui.add_enabled_ui(!form.selection.is_empty(), |ui| {
+                            button_with_icon(ui, "Download", Some(Icon::Cloud), ButtonTone::Primary)
+                        }).inner);
                     }
                     return;
                 }
@@ -10811,13 +11072,34 @@ impl SifraApp {
                 }
             });
         };
-        if restoring_primary {
+        let escape = if restoring_primary {
             ui.scope(controls);
+            ui.ctx().memory(|memory| memory.top_modal_layer().is_none())
+                && !egui::Popup::is_any_open(ui.ctx())
+                && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         } else {
-            form_modal(ui.ctx(), "open-vault-source").show(ui.ctx(), |ui| {
+            let modal = form_modal(ui.ctx(), "open-vault-source").show(ui.ctx(), |ui| {
                 set_form_width(ui, if choosing_folder { 650.0 } else { 560.0 });
                 controls(ui);
             });
+            modal_escape(&modal)
+        };
+        if escape && busy {
+            self.cancel_browser_sign_in();
+        } else if go_back || escape {
+            if folder_list {
+                if let Some(catalog) = form.catalog.take().filter(|catalog| {
+                    form.pending_backup.is_none() && catalog.connection.dropbox_folder.is_some()
+                }) { form.dropbox_picker.insert(catalog); }
+                form.selection.clear();
+            } else if choosing_folder {
+                form.clear_catalog();
+            } else {
+                cancel = true;
+            }
+            form.password.zeroize();
+            self.settings.vault_error = None;
+            self.settings.vault_notice = None;
         }
         if pick_local && restoring_primary {
             if HAS_NATIVE_PICKER {
@@ -10919,19 +11201,39 @@ impl SifraApp {
         self.draw_cloud_open_form(ui, false);
         if self.settings.vault_form.as_ref().is_some_and(|form| form.create && form.import_source.is_none()) {
             let mut cancel = false;
-            form_modal(ui.ctx(), "create-local-vault").show(ui.ctx(), |ui| {
+            let mut actions = Vec::new();
+            let modal = form_modal(ui.ctx(), "create-local-vault").show(ui.ctx(), |ui| {
                 set_form_width(ui, 440.0);
                 cancel = form_header(ui, "Create vault", "Cancel", true);
                 let form = self.settings.vault_form.as_mut().unwrap();
                 settings_text(ui, "Vault name", &mut form.name, "new-local-vault-name", false);
+                let pending = form.recovery.words.is_empty();
+                if let Err(error) = form.recovery.show(ui, &form.name, &mut actions) {
+                    self.settings.vault_error = Some(error);
+                }
                 if let Some(error) = &self.settings.vault_error { error_line(ui, error); }
-                submitted = form_actions(ui, |ui| ui.add_enabled_ui(!form.name.trim().is_empty(), |ui| {
-                    button_with_icon(ui, "Create", Some(Icon::Plus), ButtonTone::Primary)
-                }).inner);
+                let enabled = !form.name.trim().is_empty() && (pending || form.recovery.saved);
+                if form_actions(ui, |ui| ui.add_enabled_ui(enabled, |ui| {
+                    let label = if pending { "Continue" } else { "Create vault" };
+                    button_with_icon(ui, label, Some(Icon::Plus), ButtonTone::Primary)
+                }).inner) {
+                    if pending {
+                        match crate::vault_file::RecoverySecret::generate() {
+                            Ok(secret) => {
+                                form.recovery.words = secret.words();
+                                self.settings.vault_error = None;
+                            }
+                            Err(error) => self.settings.vault_error = Some(error),
+                        }
+                    } else {
+                        submitted = true;
+                    }
+                }
             });
+            for action in actions { self.apply_action(action, ui.ctx()); }
             if submitted {
                 self.submit_managed_vault();
-            } else if cancel {
+            } else if cancel || modal_escape(&modal) {
                 self.settings.vault_form = None;
                 self.settings.vault_error = None;
             }
@@ -11123,19 +11425,17 @@ impl SifraApp {
         storage::write_bytes_atomic(&destination, &bytes)
     }
 
-    fn draw_vault_deletion(&mut self, ui: &mut egui::Ui, unlinked: &[UnlinkedVault]) {
-        let selected = self.settings.selected_unlinked.as_ref()
-            .and_then(|id| unlinked.iter().find(|vault| &vault.id == id));
+    fn draw_vault_deletion(&mut self, ui: &mut egui::Ui, selected: Option<&UnlinkedVault>) {
         let busy = self.cloud_foreground || self.delete_auth.is_some();
         let use_system = self.uses_keychain()
             || (cfg!(target_os = "macos") && selected.is_none() && !self.delete_auth_unavailable);
-        let confirm_keyring = cfg!(target_os = "linux") && use_system;
+        let confirm_keyring = use_system && (cfg!(target_os = "linux") || selected.is_some());
         let target = || selected.map_or_else(
             || VaultDeletionTarget::Linked {
                 path: self.vault_path.clone(),
                 identity: self.config.vault.vault_id.clone(),
             },
-            |vault| VaultDeletionTarget::Unlinked(vault.id.clone()),
+            |vault| VaultDeletionTarget::Unlinked { path: vault.path.clone(), identity: vault.id.clone() },
         );
 
         ui.add_enabled_ui(!busy, |ui| {
@@ -11151,24 +11451,23 @@ impl SifraApp {
                 }
             }
         });
-        let warning = match selected {
-            Some(vault) if vault.other_devices > 0 => "This removes the saved password. Other devices using this vault may need to enter it again.",
-            Some(_) => "This removes the unlinked vault and any saved password.",
-            None => VAULT_DELETION_WARNING,
-        };
-        ui.label(RichText::new(warning).color(theme::c_dim()));
+        let warning = selected.map_or_else(|| VAULT_DELETION_WARNING.to_owned(), |vault| {
+            format!("Permanently delete {} from this device? Cloud copies are kept.", vault.path.display())
+        });
+        ui.label(RichText::new(&warning).color(theme::c_dim()));
         if self.delete_auth.is_some() {
             ui.horizontal(|ui| { ui.spinner(); ui.label("Waiting for system authentication"); });
         }
 
         if let Some(mut password) = self.settings.delete_password.take() {
             let mut cancel = false;
-            egui::Modal::new(Id::new("authorize-vault-deletion")).show(ui.ctx(), |ui| {
+            let modal = egui::Modal::new(Id::new("authorize-vault-deletion")).show(ui.ctx(), |ui| {
                 ui.set_width(360.0);
                 ui.label(theme::heading("Delete vault", 18.0));
-                if confirm_keyring {
-                    ui.label(warning);
-                } else {
+                if confirm_keyring || selected.is_some() {
+                    ui.label(&warning);
+                }
+                if !confirm_keyring {
                     settings_text(ui, "Local master password", &mut password, "delete-vault-password", true);
                 }
                 if let Some(error) = &self.settings.delete_error { error_line(ui, error); }
@@ -11181,7 +11480,7 @@ impl SifraApp {
                     }
                 });
             });
-            if !cancel {
+            if !cancel && !modal_escape(&modal) {
                 self.settings.delete_password = Some(password);
             } else {
                 self.settings.delete_error = None;
@@ -11194,7 +11493,7 @@ impl SifraApp {
     fn draw_rename_vault(&mut self, ui: &mut egui::Ui) {
         if let Some(mut name) = self.settings.rename_vault.take() {
             let mut keep_open = true;
-            form_modal(ui.ctx(), "rename-vault").show(ui.ctx(), |ui| {
+            let modal = form_modal(ui.ctx(), "rename-vault").show(ui.ctx(), |ui| {
                 set_form_width(ui, 440.0);
                 if form_header(ui, "Rename vault", "Cancel", true) {
                     keep_open = false;
@@ -11211,7 +11510,7 @@ impl SifraApp {
                     }
                 }
             });
-            if keep_open {
+            if keep_open && !modal_escape(&modal) {
                 self.settings.rename_vault = Some(name);
             } else {
                 self.settings.rename_error = None;
@@ -11486,7 +11785,10 @@ impl SifraApp {
         let mut export_pdf = false;
         let mut copy_words = false;
         let mut pdf_destination = None;
-        form_modal(ui.ctx(), "vault-protection").show(ui.ctx(), |ui| {
+        let mut go_back = false;
+        let generated = recovery && !form.reuse;
+        let can_go_back = !generated || (!form.checking_cloud && !apply);
+        let modal = form_modal(ui.ctx(), "vault-protection").show(ui.ctx(), |ui| {
             set_form_width(ui, 520.0);
             ui.label(theme::heading(title, 18.0));
             ui.label(format!("Vault: {}", self.vault_name(&self.vault_path)));
@@ -11532,20 +11834,8 @@ impl SifraApp {
             if cloud_linked { ui.label("Sync the vault on your other devices before continuing."); }
             if let Some(error) = &form.error { error_line(ui, error); }
             ui.horizontal(|ui| {
-                let generated = recovery && !form.reuse;
-                if ui.add_enabled(!generated || (!form.checking_cloud && !apply),
-                    egui::Button::new(if generated { "Back" } else { "Cancel" })).clicked() {
-                    if generated {
-                        form.reuse = true;
-                        form.words = std::mem::take(&mut form.previous_words);
-                        form.revealed = false;
-                        form.confirmed = false;
-                        form.error = None;
-                        form.pdf_path = None;
-                    } else {
-                        close = true;
-                    }
-                }
+                go_back = ui.add_enabled(can_go_back,
+                    egui::Button::new(if generated { "Back" } else { "Cancel" })).clicked();
                 let ready = !recovery
                     || (!form.words.trim().is_empty() && (form.reuse || form.confirmed));
                 let label = if form.checking_cloud { "Checking cloud vault" } else { title };
@@ -11564,6 +11854,18 @@ impl SifraApp {
                 }
             });
         });
+        if go_back || (can_go_back && modal_escape(&modal)) {
+            if recovery && !form.reuse {
+                form.reuse = true;
+                form.words = std::mem::take(&mut form.previous_words);
+                form.revealed = false;
+                form.confirmed = false;
+                form.error = None;
+                form.pdf_path = None;
+            } else {
+                close = true;
+            }
+        }
         if copy_words {
             self.apply_action(Action::Copy(form.words.to_string(), "Recovery Words".into()), ui.ctx());
         }
@@ -11619,7 +11921,7 @@ impl SifraApp {
         let mut close = false;
         let mut export_pdf = false;
         let mut pdf_destination = None;
-        form_modal(ui.ctx(), "verify-recovery-words").show(ui.ctx(), |ui| {
+        let modal = form_modal(ui.ctx(), "verify-recovery-words").show(ui.ctx(), |ui| {
             set_form_width(ui, 520.0);
             ui.label(theme::heading("Test Recovery Words", 18.0));
             ui.label(format!("Vault · {}", self.vault_name(&self.vault_path)));
@@ -11685,14 +11987,14 @@ impl SifraApp {
                 Err(error) => self.toast(error, ToastKind::Bad),
             }
         }
-        if !close { self.settings.verify_recovery_words = Some(form); }
+        if !close && !modal_escape(&modal) { self.settings.verify_recovery_words = Some(form); }
     }
 
     fn settings_master_password_dialog(&mut self, ui: &mut egui::Ui, flags: &mut SettingsFlags, busy: bool) {
         if self.settings.changing_master_password {
             let mut cancel = false;
             let defining = self.uses_keychain();
-            egui::Modal::new(Id::new("settings-change-master-password")).show(ui.ctx(), |ui| {
+            let modal = egui::Modal::new(Id::new("settings-change-master-password")).show(ui.ctx(), |ui| {
                 ui.set_width(360.0);
                 ui.label(theme::heading(if defining { "Define master password" } else { "Change master password" }, 18.0));
                 if !defining { settings_text(ui, "Current password", &mut self.settings.master_old, "master-old", true); }
@@ -11710,7 +12012,7 @@ impl SifraApp {
                     }
                 });
             });
-            if cancel { self.settings.clear_master_password_form(); }
+            if cancel || modal_escape(&modal) { self.settings.clear_master_password_form(); }
             if !self.cloud_busy && std::mem::take(&mut self.settings.master_save_pending) {
                 flags.password_clicked = true;
             }
@@ -11756,7 +12058,7 @@ impl SifraApp {
             if self.pairing_panel.as_ref().is_some_and(|panel| panel.recover_remote
                 && panel.receiving_path.as_ref() == Some(&self.vault_path)) { return; }
             let mut action = None;
-            form_modal(ctx, "recover-rotated-vault").show(ctx, |ui| {
+            let modal = form_modal(ctx, "recover-rotated-vault").show(ctx, |ui| {
                 set_form_width(ui, 460.0);
                 ui.label(theme::heading("Vault key changed", 18.0));
                 recovery_words_input(ui, "Recovery Words", &mut self.settings.remote_words, "remote-recovery");
@@ -11767,6 +12069,7 @@ impl SifraApp {
                 });
                 if let Some(error) = &self.settings.cloud_error { error_line(ui, error); }
             });
+            if modal_escape(&modal) { action = Some("later"); }
             let result = match action {
                 Some("words") => crate::vault_file::RecoverySecret::parse(&self.settings.remote_words)
                     .and_then(|words| words.recover(&pending.bytes))
@@ -11816,7 +12119,7 @@ impl SifraApp {
         let mut use_remote = false;
         let mut keep_local = false;
         let mut later = false;
-        egui::Modal::new(Id::new("cloud-choice-modal"))
+        let modal = egui::Modal::new(Id::new("cloud-choice-modal"))
             .frame(
                 egui::Frame::new()
                     .fill(theme::c_card())
@@ -11861,7 +12164,7 @@ impl SifraApp {
             self.use_cloud_copy();
         } else if keep_local {
             self.keep_local_copy();
-        } else if later {
+        } else if later || modal_escape(&modal) {
             self.pending_remote = None;
             self.discard_pending_cloud();
             self.cloud_push_pending = false;
@@ -11875,7 +12178,7 @@ impl SifraApp {
         };
         let mut choice = None;
         let mut cancel = false;
-        egui::Modal::new(Id::new("confirm-modal"))
+        let modal = egui::Modal::new(Id::new("confirm-modal"))
             .frame(
                 egui::Frame::new()
                     .fill(theme::c_card())
@@ -11972,6 +12275,7 @@ impl SifraApp {
                     }
                 });
             });
+        cancel |= modal_escape(&modal);
         if cancel {
             self.confirm = None;
         }
@@ -12022,7 +12326,7 @@ impl SifraApp {
         let mut save = false;
         let mut cancel = false;
         let mut copy_key = false;
-        egui::Modal::new(Id::new("totp-configure")).show(ctx, |ui| {
+        let modal = egui::Modal::new(Id::new("totp-configure")).show(ctx, |ui| {
             ui.set_width(310.0);
             ui.label(theme::heading("Configure one-time code", 17.0));
             ui.label(RichText::new("Base32 key").size(10.5).color(theme::c_faint()));
@@ -12104,7 +12408,7 @@ impl SifraApp {
             {
                 field.value = config.encode();
             }
-        } else if !cancel {
+        } else if !cancel && !modal_escape(&modal) {
             self.totp_editor = Some(editor);
         }
     }
@@ -12172,7 +12476,7 @@ impl SifraApp {
         let mut use_it = false;
         let mut close = false;
         let mut changed = false;
-        egui::Modal::new(Id::new("generator-modal"))
+        let modal = egui::Modal::new(Id::new("generator-modal"))
             .frame(
                 egui::Frame::new()
                     .fill(theme::c_card())
@@ -12265,7 +12569,7 @@ impl SifraApp {
                     }
                 });
             });
-        if close {
+        if close || modal_escape(&modal) {
             self.generator.close();
         }
         if use_it {
@@ -14207,6 +14511,11 @@ fn aws_s3_endpoint(region: &str) -> String {
 fn set_form_width(ui: &mut egui::Ui, preferred: f32) {
     ui.set_width((ui.ctx().content_rect().width() - 64.0).clamp(240.0, preferred));
     ui.spacing_mut().item_spacing.y = 9.0;
+}
+
+fn modal_escape(modal: &egui::ModalResponse<impl Sized>) -> bool {
+    modal.is_top_modal && !modal.any_popup_open
+        && modal.response.ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
 }
 
 fn form_modal(ctx: &egui::Context, id: &str) -> egui::Modal {

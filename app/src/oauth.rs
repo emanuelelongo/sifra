@@ -7,6 +7,7 @@ use rand::Rng;
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::net::TcpListener;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::model::now_secs;
@@ -106,16 +107,17 @@ pub fn authorize(
     scopes: &str,
     redirect: &str,
     extra: &[(&str, &str)],
+    cancelled: Option<&AtomicBool>,
 ) -> Result<Tokens, OAuthError> {
     #[cfg(target_os = "android")]
-    return authorize_with(app, auth_endpoint, token_endpoint, scopes, redirect, extra, crate::android_cloud::open_browser);
+    return authorize_with(app, auth_endpoint, token_endpoint, scopes, redirect, extra, cancelled, crate::android_cloud::open_browser);
     #[cfg(not(target_os = "android"))]
-    return authorize_with(app, auth_endpoint, token_endpoint, scopes, redirect, extra, |url| webbrowser::open(url).is_ok());
+    return authorize_with(app, auth_endpoint, token_endpoint, scopes, redirect, extra, cancelled, |url| webbrowser::open(url).is_ok());
 }
 
 fn authorize_with(
     app: &App, auth_endpoint: &str, token_endpoint: &str, scopes: &str, redirect: &str,
-    extra: &[(&str, &str)], open_browser: impl FnOnce(&str) -> bool,
+    extra: &[(&str, &str)], cancelled: Option<&AtomicBool>, open_browser: impl FnOnce(&str) -> bool,
 ) -> Result<Tokens, OAuthError> {
     let callback_path = redirect_path(redirect)?;
     let (verifier, challenge) = pkce_pair();
@@ -155,6 +157,7 @@ fn authorize_with(
             .map_err(|e| OAuthError::Other(e.to_string()))?;
     }
 
+    check_cancelled(cancelled)?;
     if !open_browser(url.as_str()) {
         return Err(OAuthError::Other(format!(
             "Could not open your browser. Open this address yourself, then try again:\n{}",
@@ -162,17 +165,30 @@ fn authorize_with(
         )));
     }
 
-    let code = wait_for_code(&listeners, &state, &callback_path)?;
-    exchange_code(app, token_endpoint, &code, redirect, &verifier)
+    let code = wait_for_code(&listeners, &state, &callback_path, cancelled)?;
+    check_cancelled(cancelled)?;
+    drop(listeners);
+    let tokens = exchange_code(app, token_endpoint, &code, redirect, &verifier)?;
+    check_cancelled(cancelled)?;
+    Ok(tokens)
+}
+
+fn check_cancelled(cancelled: Option<&AtomicBool>) -> Result<(), OAuthError> {
+    if cancelled.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+        return Err(OAuthError::Other("Sign-in cancelled.".into()));
+    }
+    Ok(())
 }
 
 fn wait_for_code(
     listeners: &[TcpListener],
     expected_state: &str,
     expected_path: &str,
+    cancelled: Option<&AtomicBool>,
 ) -> Result<String, OAuthError> {
     let deadline = Instant::now() + Duration::from_secs(300);
     loop {
+        check_cancelled(cancelled)?;
         if Instant::now() > deadline {
             return Err(OAuthError::Auth(
                 "Sign-in timed out. Start the connection again.".into(),
@@ -385,6 +401,28 @@ fn post_token(token_endpoint: &str, form: &[(&str, &str)]) -> Result<Tokens, OAu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancelling_sign_in_stops_waiting_for_the_browser() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let cancelled = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let (done, result) = std::sync::mpsc::channel();
+            let flag = &cancelled;
+            scope.spawn(move || {
+                let result = wait_for_code(&[listener], "state", "/callback", Some(flag));
+                let _ = done.send(result);
+            });
+            let waiting = result.recv_timeout(Duration::from_millis(150));
+            cancelled.store(true, Ordering::Relaxed);
+            assert!(matches!(waiting, Err(std::sync::mpsc::RecvTimeoutError::Timeout)));
+            assert!(matches!(result.recv_timeout(Duration::from_secs(2)), Ok(Err(OAuthError::Other(message)))
+                if message == "Sign-in cancelled."));
+        });
+        assert!(TcpListener::bind(address).is_ok());
+    }
 
     #[test]
     fn pkce_challenge_is_base64url_sha256() {
