@@ -158,8 +158,22 @@ fn native_options(screenshot: bool, mobile: bool) -> eframe::NativeOptions {
         .iter()
         .any(|name| std::env::var(name).is_ok_and(|value| !value.is_empty()))
     {
-        // A covered Wayland window can stall a synchronized buffer swap and block the browser bridge.
-        options.vsync = false;
+        if !screenshot
+            && !mobile
+            && std::env::var_os("DISPLAY").is_some_and(|display| !display.is_empty())
+            && ["libxkbcommon-x11.so.0", "libxkbcommon-x11.so"]
+                .iter()
+                .any(|name| unsafe { libloading::Library::new(name).is_ok() })
+        {
+            use winit::platform::x11::EventLoopBuilderExtX11;
+            // XWayland can unmap the window and restore it from the tray.
+            options.event_loop_builder = Some(Box::new(|builder| {
+                builder.with_x11();
+            }));
+        } else {
+            // A covered Wayland window can stall a synchronized buffer swap and block the browser bridge.
+            options.vsync = false;
+        }
     }
 
     #[cfg(target_os = "macos")]

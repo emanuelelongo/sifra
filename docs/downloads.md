@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | macOS | `Sifra-macos-arm64.zip` or `Sifra-macos-x64.zip` | Extract the app for Apple silicon or Intel. Stable GitHub release builds starting with v0.1.1 are signed with Developer ID and notarized by Apple. iCloud and Keychain integration require a separately provisioned build. |
 | Windows | `Sifra-windows-x64.zip` | Extract the archive and run `sifra.exe`. The executable is unsigned. |
-| Linux | `Sifra-linux-x64.tar.gz` | Extract the archive and run `./sifra`. The binary is built on Ubuntu 24.04 and uses system graphics libraries. |
+| Linux | `Sifra-linux-x64.tar.gz` | Extract the archive and run `./sifra`. The binary is built on Ubuntu 24.04 and uses system graphics libraries. On Wayland, hiding the window in the tray uses XWayland and `libxkbcommon-x11` (`libxkbcommon-x11-0` on Ubuntu). |
 | Android | `Sifra-Android-arm64-debug.apk` | Install the debug-signed APK on an ARM64 device. The build runner generates a debug key, so APKs from different runs may require different signing keys and cannot be installed as updates to each other. |
 | iPhone and iPad | [Download on the App Store](https://apps.apple.com/app/id6846268804) · `Sifra-iOS-simulator-arm64.zip` or `Sifra-iOS-device-unsigned.zip` | Use the simulator build with an Apple silicon Mac. The device build includes the Password AutoFill extension and requires Apple signing and provisioning before it can run on a physical device. |
 | Chrome and Brave | `Sifra-Chrome-Extension.zip` | Extract the archive and choose **Load unpacked** on the browser’s extensions page with developer mode enabled. |
