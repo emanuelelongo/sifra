@@ -86,6 +86,7 @@ nav a:hover { text-decoration: underline; }
 .feature p { color: var(--muted); margin: 1.1rem 0; }
 .feature a { font-weight: 600; }
 .feature img { width: min(100%, 248px); height: auto; justify-self: center; }
+.security-note { max-width: 46rem; margin: 1.5rem auto 0; color: var(--muted); font-size: .9rem; }
 @media (min-width: 651px) {
   .feature:nth-child(even) img { grid-area: 1 / 1; }
   .feature:nth-child(even) .feature-copy { grid-area: 1 / 2; }

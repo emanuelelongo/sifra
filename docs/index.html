@@ -31,6 +31,30 @@ home: true
 <section class="features" aria-label="Sifra features">
   <article class="feature">
     <div class="feature-copy">
+      <h2>One-time codes</h2>
+      <p>See your authenticator codes together on one screen. Choose <strong>All vaults</strong> to see codes across your vaults, and copy the one you need without opening its entry.</p>
+      <a href="{{ '/guide/sign-in/' | relative_url }}#find-all-your-one-time-codes">Find and use your codes <span aria-hidden="true">→</span></a>
+    </div>
+    <img src="{{ '/screenshots/one-time-codes.webp' | relative_url }}" alt="Sifra shows four authenticator codes together in the One-time codes view" width="482" height="990" loading="lazy">
+  </article>
+  <article class="feature">
+    <div class="feature-copy">
+      <h2>Passkeys</h2>
+      <p>Save a passkey in a new or existing entry and use it to sign in on supported sites and apps. When you sync a vault, its passkeys travel with your entries.</p>
+      <a href="{{ '/guide/sign-in/' | relative_url }}#passkeys">Save and use a passkey <span aria-hidden="true">→</span></a>
+    </div>
+    <img src="{{ '/screenshots/home-passkeys.webp' | relative_url }}" alt="A Sifra entry showing a saved passkey for a demo account" width="482" height="986" loading="lazy">
+  </article>
+  <article class="feature">
+    <div class="feature-copy">
+      <h2>Sync and share</h2>
+      <p>Choose Dropbox, iCloud or S3-compatible storage for each vault. Sync your vault across devices or share an encrypted vault with someone else.</p>
+      <a href="{{ '/guide/sync/' | relative_url }}">Sync and share your vaults <span aria-hidden="true">→</span></a>
+    </div>
+    <img src="{{ '/screenshots/pairing-request.png' | relative_url }}" alt="Sifra on iPhone showing a pairing request for opening a shared vault" width="482" height="990" loading="lazy">
+  </article>
+  <article class="feature">
+    <div class="feature-copy">
       <h2>Password Audit</h2>
       <p>Find weak and reused passwords in one place. Turn on breach checks to flag passwords found in known data leaks, then open the affected entry directly from the audit.</p>
       <a href="{{ '/guide/recovery/' | relative_url }}#review-saved-passwords">How Password Audit works <span aria-hidden="true">→</span></a>
@@ -45,12 +69,6 @@ home: true
     </div>
     <img src="{{ '/screenshots/guide-nerd.webp' | relative_url }}" alt="Nerd mode shows a sample entry in plain text and a guide to field suffixes" width="482" height="990" loading="lazy">
   </article>
-  <article class="feature">
-    <div class="feature-copy">
-      <h2>One-time codes</h2>
-      <p>See your authenticator codes together on one screen. Choose <strong>All vaults</strong> to see codes across your vaults, and copy the one you need without opening its entry.</p>
-      <a href="{{ '/guide/sign-in/' | relative_url }}#find-all-your-one-time-codes">Find and use your codes <span aria-hidden="true">→</span></a>
-    </div>
-    <img src="{{ '/screenshots/one-time-codes.webp' | relative_url }}" alt="Sifra shows four authenticator codes together in the One-time codes view" width="482" height="990" loading="lazy">
-  </article>
 </section>
+
+<p class="security-note">Sifra encrypts vaults with AES-256-GCM, derives keys from master passwords with Argon2id, and uses X25519 by default for device pairing. <a href="https://github.com/emanuelelongo/sifra#encryption-and-recovery">Encryption and recovery</a></p>
