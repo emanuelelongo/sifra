@@ -13,7 +13,13 @@ output_dir=${2:?Expected the output directory for notarized packages}
 umask 077
 work_dir=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/sifra-notarize.XXXXXX")
 keychain="$work_dir/signing.keychain-db"
+previous_keychains=()
+while read -r path; do
+    path=${path#\"}
+    previous_keychains+=("${path%\"}")
+done < <(security list-keychains -d user)
 cleanup() {
+    security list-keychains -d user -s "${previous_keychains[@]}"
     security delete-keychain "$keychain" 2>/dev/null || true
     rm -r -- "$work_dir"
 }
@@ -25,6 +31,7 @@ keychain_password=$(openssl rand -hex 32)
 printf '%s' "$MACOS_CERTIFICATE_P12" | base64 -D > "$work_dir/signing.p12"
 security create-keychain -p "$keychain_password" "$keychain"
 security unlock-keychain -p "$keychain_password" "$keychain"
+security list-keychains -d user -s "$keychain" "${previous_keychains[@]}"
 security import "$work_dir/signing.p12" -f pkcs12 -P "$MACOS_CERTIFICATE_PASSWORD" \
     -T /usr/bin/codesign -k "$keychain"
 if ! security find-certificate -c 'Developer ID Certification Authority' "$keychain" >/dev/null 2>&1; then
@@ -70,7 +77,7 @@ for arch in arm64 x64; do
     ditto -x -k "$input_dir/$folder.zip" "$work_dir/apps/$arch"
     app="$work_dir/apps/$arch/$folder/Sifra.app"
     cp "$profile" "$app/Contents/embedded.provisionprofile"
-    codesign --force --options runtime --timestamp --keychain "$keychain" --sign "$identity" \
+    codesign --force --options runtime --timestamp --sign "$identity" \
         --entitlements "$entitlements" "$app"
     codesign --verify --deep --strict "$app"
 done
