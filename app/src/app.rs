@@ -358,6 +358,42 @@ mod editor_tests {
     }
 
     #[test]
+    fn desktop_icloud_source_keeps_the_header_and_actions_visible() {
+        let ctx = egui::Context::default();
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut app = SifraApp::new(&cc, Some(PathBuf::new()), false);
+        app.settings_tab = SettingsTab::Vault;
+        app.settings.cloud_import_form = Some(CloudImportForm::new(cloud::Provider::Local));
+        let viewport = Rect::from_min_size(Pos2::ZERO, Vec2::new(1131.0, 780.0));
+        let draw = |app: &mut SifraApp| {
+            let mut output = egui::FullOutput::default();
+            for _ in 0..3 {
+                output = ctx.run(egui::RawInput { screen_rect: Some(viewport), ..Default::default() }, |ctx| app.draw_settings(ctx));
+            }
+            output
+        };
+        let assert_visible = |output: &egui::FullOutput, labels: &[&str]| {
+            for &label in labels {
+                assert!(output.shapes.iter().any(|clipped| {
+                    matches!(&clipped.shape, egui::Shape::Text(text) if text.galley.text() == label
+                        && clipped.clip_rect.intersect(viewport).contains_rect(Rect::from_min_size(text.pos, text.galley.size())))
+                }), "{label} was clipped or missing");
+            }
+        };
+        draw(&mut app);
+        app.settings.cloud_import_form.as_mut().unwrap().config.provider = cloud::Provider::ICloud;
+        assert_visible(&draw(&mut app), &["Open vault", "Location", "List vaults", "Join shared vault", "Delete vault"]);
+        let form = app.settings.cloud_import_form.as_mut().unwrap();
+        form.catalog = Some(cloud::VaultCatalog {
+            connection: cloud::CloudConfig { provider: cloud::Provider::ICloud, account_id: "owner".into(), ..Default::default() },
+            files: vec![cloud::VaultFile { id: "vault-example:".into(), name: "example.vault".into() }],
+            folders: Vec::new(),
+        });
+        form.selection.insert(0);
+        assert_visible(&draw(&mut app), &["Open vault", "example.vault", "Download", "Join shared vault", "Delete vault"]);
+    }
+
+    #[test]
     fn recovery_pdf_keeps_the_word_order_and_preserves_existing_files() {
         let destination = std::env::temp_dir()
             .join(format!("{}.pdf", crate::model::new_id("recovery-pdf-test")));
@@ -582,6 +618,69 @@ mod editor_tests {
             assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
                 egui::Shape::Text(text) if text.galley.text() == "Import passwords")));
         }
+    }
+
+    #[test]
+    fn deleting_an_icloud_vault_removes_only_the_matching_cloud_link() {
+        let cc = eframe::CreationContext::_new_kittest(egui::Context::default());
+        let mut app = SifraApp::new(&cc, Some(PathBuf::new()), false);
+        let target = cloud::CloudConfig {
+            provider: cloud::Provider::ICloud,
+            account_id: "owner".into(),
+            remote_file_id: "vault-example:".into(),
+            ..Default::default()
+        };
+        app.config.vault.cloud = cloud::CloudConfig { account_id: "other".into(), ..target.clone() };
+        let dir = crypto::key_file().unwrap().parent().unwrap().to_owned();
+        std::fs::create_dir_all(&dir).unwrap();
+        storage::TEST_CONFIG_DIR.set(Some(dir.clone()));
+        let path = dir.join("local-copy.vault");
+        std::fs::write(&path, b"local vault").unwrap();
+        app.config.recent_vaults.push(storage::VaultProfile {
+            vault_path: path.to_string_lossy().into_owned(),
+            cloud: target.clone(),
+            ..Default::default()
+        });
+        app.handle_cloud_event(CloudEvent::ICloudVaultDeleted(target, Ok(())));
+        assert_eq!(app.config.vault.cloud.provider, cloud::Provider::ICloud);
+        assert_eq!(app.config.recent_vaults[0].cloud.provider, cloud::Provider::Local);
+        assert_eq!(std::fs::read(&path).unwrap(), b"local vault");
+        storage::TEST_CONFIG_DIR.set(None);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn import_vault_form_is_modal_after_choosing_an_export() {
+        let ctx = egui::Context::default();
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut app = SifraApp::new(&cc, Some(PathBuf::new()), false);
+        app.settings_tab = SettingsTab::Vault;
+        app.settings.vault_form = Some(ManagedVaultForm {
+            create: true,
+            import_source: Some("example-export.json".into()),
+            name: "Imported vault".into(),
+            ..Default::default()
+        });
+        let draw = |app: &mut SifraApp, events| ctx.run(egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 800.0))),
+            events,
+            ..Default::default()
+        }, |ctx| app.draw_settings(ctx));
+        draw(&mut app, vec![]);
+        let output = draw(&mut app, vec![]);
+        assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Text(text) if text.galley.text() == "Import vault")));
+        assert!(!output.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Text(text) if text.galley.text().eq_ignore_ascii_case("Vault file path (optional)"))));
+        assert!(ctx.memory(|memory| memory.top_modal_layer().is_some()));
+        draw(&mut app, vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        assert!(app.settings.vault_form.is_none());
     }
 
     #[test]
@@ -1925,6 +2024,7 @@ struct CloudImportForm {
     selection: std::collections::BTreeSet<usize>,
     pending_backup: Option<crate::backup::CloudVault>,
     icloud_invite: Option<String>,
+    icloud_delete: Option<cloud::CloudConfig>,
 }
 
 impl CloudImportForm {
@@ -1946,6 +2046,7 @@ impl CloudImportForm {
             selection: Default::default(),
             pending_backup: None,
             icloud_invite: None,
+            icloud_delete: None,
         }
     }
 
@@ -1958,6 +2059,7 @@ impl CloudImportForm {
             cloud::disconnect(&catalog.connection);
         }
         self.selection.clear();
+        self.icloud_delete = None;
         self.dropbox_picker = DropboxFolderPicker::default();
         self.additional_downloads.clear();
         self.download = None;
@@ -2504,6 +2606,7 @@ enum CloudEvent {
     /// contain the existing remote vault.
     Connected(Result<cloud::Connected, cloud::CloudError>, ConnectPurpose),
     Catalog(Result<cloud::VaultCatalog, cloud::CloudError>),
+    ICloudVaultDeleted(cloud::CloudConfig, Result<(), cloud::CloudError>),
     #[cfg(target_os = "macos")]
     ICloudSharing(Result<(), cloud::CloudError>),
     DropboxConnectCatalog(Result<cloud::VaultCatalog, cloud::CloudError>),
@@ -2545,6 +2648,7 @@ enum CloudJob {
     ConnectVault(cloud::CloudConfig, cloud::CloudConfig),
     ListVaults(cloud::CloudConfig, cloud::S3Keys),
     JoinICloud(cloud::CloudConfig, String),
+    DeleteICloudVault(cloud::CloudConfig),
     #[cfg(target_os = "macos")]
     ManageICloudSharing(cloud::CloudConfig, String),
     BrowseDropbox(cloud::CloudConfig, Option<String>, bool),
@@ -2581,6 +2685,10 @@ fn spawn_cloud_job(job: CloudJob, cancelled: Option<Arc<AtomicBool>>) -> std::sy
             CloudJob::JoinICloud(cfg, url) => CloudEvent::Catalog(
                 cloud::icloud::join(&url, &cfg).and_then(|()| cloud::list_vaults(cfg, &Default::default()))
             ),
+            CloudJob::DeleteICloudVault(cfg) => {
+                let result = cloud::icloud::delete_vault(&cfg);
+                CloudEvent::ICloudVaultDeleted(cfg, result)
+            }
             #[cfg(target_os = "macos")]
             CloudJob::ManageICloudSharing(cfg, title) => CloudEvent::ICloudSharing(cloud::icloud::show_sharing(&cfg, &title)),
             CloudJob::BrowseDropbox(cfg, folder, connecting) => {
@@ -3997,6 +4105,13 @@ impl SifraApp {
 
     fn handle_cloud_event(&mut self, event: CloudEvent) {
         match event {
+            CloudEvent::ICloudVaultDeleted(target, result) => {
+                self.settings.vault_notice = None;
+                match result {
+                    Ok(()) => self.finish_icloud_vault_deletion(&target),
+                    Err(error) => self.settings.vault_error = Some(error.message),
+                }
+            }
             #[cfg(target_os = "macos")]
             CloudEvent::ICloudSharing(result) => {
                 if let Err(error) = result { self.settings.cloud_error = Some(error.message); }
@@ -4419,7 +4534,8 @@ impl SifraApp {
         retries: u8,
     ) {
         match result {
-            Ok(None) if retries > 0 || !self.config.vault.cloud.remote_revision.is_empty() => {
+            Ok(None) if retries > 0 || self.config.vault.cloud.provider == cloud::Provider::ICloud
+                || !self.config.vault.cloud.remote_revision.is_empty() => {
                 self.cloud_push_pending = false;
                 self.settings.cloud_error = Some("The linked cloud vault is missing. Sifra did not recreate it automatically.".into());
                 self.settings.cloud_ok = None;
@@ -4722,6 +4838,33 @@ impl SifraApp {
             "Cloud disconnected. Both copies are kept.",
             ToastKind::Info,
         );
+    }
+
+    fn finish_icloud_vault_deletion(&mut self, target: &cloud::CloudConfig) {
+        if self.config.vault.cloud.shares_destination(target) {
+            let _ = std::fs::remove_file(storage::sync_baseline_path(&self.vault_path));
+            self.disconnect_cloud();
+        }
+        for profile in &mut self.config.recent_vaults {
+            if profile.cloud.shares_destination(target) {
+                let _ = std::fs::remove_file(storage::sync_baseline_path(Path::new(&profile.vault_path)));
+                profile.cloud = cloud::CloudConfig::default();
+                profile.sync_identity = None;
+                profile.remote_fingerprint.clear();
+                profile.last_sync = 0;
+            }
+        }
+        self.save_config_quiet();
+        if let Some(form) = self.settings.cloud_import_form.as_mut() {
+            if let Some(catalog) = form.catalog.as_mut().filter(|catalog| {
+                catalog.connection.provider == cloud::Provider::ICloud && catalog.connection.account_id == target.account_id
+            }) {
+                catalog.files.retain(|file| file.id != target.remote_file_id);
+                form.selection.clear();
+            }
+        }
+        self.settings.vault_error = None;
+        self.toast("Vault deleted from iCloud.", ToastKind::Good);
     }
 
     fn tick_cloud_sync(&mut self, ctx: &egui::Context) {
@@ -10574,9 +10717,19 @@ impl SifraApp {
             ui, Icon::Safe, &format!("Choose vault · {label}"), SIDEBAR_ACTION_SIZE, theme::c_dim(),
         );
         egui::Popup::menu(&button).show(|ui| {
-            for (path, _) in self.vault_profiles() {
-                if ui.selectable_label(!self.all_vaults && &path == scoped, self.vault_name(&path))
-                    .on_hover_text(storage::pretty_path(&path)).clicked()
+            let vaults: Vec<_> = self.vault_profiles().into_iter().map(|(path, _)| {
+                let name = self.vault_name(&path);
+                (path, name)
+            }).collect();
+            let font = egui::TextStyle::Body.resolve(ui.style());
+            let width = vaults.iter().map(|(_, name)| {
+                ui.painter().layout_no_wrap(name.clone(), font.clone(), theme::c_text()).size().x
+                    + 2.0 * ui.spacing().button_padding.x
+            }).fold(112.0_f32, f32::max);
+            ui.set_width(width.min((ui.ctx().content_rect().width() - 24.0).clamp(112.0, 360.0)));
+            for (path, name) in vaults {
+                if ui.add(egui::Button::selectable(!self.all_vaults && &path == scoped, name.as_str()).truncate())
+                    .on_hover_text(format!("{name}\n{}", storage::pretty_path(&path))).clicked()
                 {
                     actions.push(Action::ChooseVault(Some(path)));
                     ui.close();
@@ -10917,6 +11070,8 @@ impl SifraApp {
         let mut browse = false;
         let mut dropbox_next = None;
         let mut join_icloud = None;
+        let mut delete_icloud = None;
+        let mut cancel_icloud_delete = false;
         let mut cancel = false;
         let mut go_back = false;
         let choosing_folder = form.choosing_dropbox_folder();
@@ -10926,6 +11081,16 @@ impl SifraApp {
         });
         let mut controls = |ui: &mut egui::Ui| {
             ui.spacing_mut().item_spacing.y = 9.0;
+            if let Some(target) = &form.icloud_delete {
+                cancel_icloud_delete = form_header(ui, "Delete vault from iCloud?", "Cancel", true);
+                ui.label(format!("“{}” will be permanently deleted from iCloud and any sharing will end. Copies on devices are kept.", target.remote_name));
+                if form_actions(ui, |ui| {
+                    button_with_icon(ui, "Delete from iCloud", Some(Icon::Trash), ButtonTone::Danger)
+                }) {
+                    delete_icloud = Some(target.clone());
+                }
+                return;
+            }
             let returning = folder_list || choosing_folder;
             go_back = form_header(ui, "Open vault", if returning { "Back" } else { "Cancel" }, !busy);
             if go_back { return; }
@@ -11009,7 +11174,7 @@ impl SifraApp {
                     browse |= form_actions(ui, |ui| button_with_icon(ui, label, Some(Icon::Cloud), ButtonTone::Primary));
                 }
                 let icloud = form.config.provider == cloud::Provider::ICloud;
-                if icloud {
+                if icloud && form.selection.is_empty() {
                     if let Some(url) = form.icloud_invite.as_mut() {
                         settings_text(ui, "iCloud invitation link", url, "icloud-invitation", false);
                     }
@@ -11036,7 +11201,7 @@ impl SifraApp {
                     }
                 }
                 if icloud || form.catalog.is_some() {
-                    form_actions(ui, |ui| {
+                    let draw_actions = |ui: &mut egui::Ui| {
                         if let Some(catalog) = &form.catalog {
                             if !catalog.files.is_empty() {
                                 open = ui.add_enabled_ui(!form.selection.is_empty(), |ui| {
@@ -11049,19 +11214,46 @@ impl SifraApp {
                         } else {
                             browse |= button_with_icon(ui, "List vaults", Some(Icon::Cloud), ButtonTone::Primary);
                         }
-                        if icloud && form.pending_backup.is_none() {
-                            if let Some(url) = form.icloud_invite.as_ref() {
-                                if ui.add_enabled_ui(!url.trim().is_empty(), |ui| {
-                                    button_with_icon(ui, "Accept invitation", Some(Icon::Check), ButtonTone::Secondary)
-                                }).inner {
-                                    join_icloud = Some(url.trim().to_owned());
-                                }
-                            }
-                            if button_with_icon(ui, "Join shared vault", Some(Icon::External), ButtonTone::Ghost) {
-                                form.icloud_invite = form.icloud_invite.is_none().then(String::new);
+                    };
+                    if icloud {
+                        ui.separator();
+                        ui.horizontal_wrapped(draw_actions);
+                    } else {
+                        form_actions(ui, draw_actions);
+                    }
+                }
+                if icloud && form.pending_backup.is_none() {
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.add_enabled_ui(form.selection.is_empty(), |ui| {
+                            button_with_icon(ui, "Join shared vault", Some(Icon::External), ButtonTone::Ghost)
+                        }).inner {
+                            form.icloud_invite = form.icloud_invite.is_none().then(String::new);
+                        }
+                        if let Some(url) = form.icloud_invite.as_ref().filter(|_| form.selection.is_empty()) {
+                            if ui.add_enabled_ui(!url.trim().is_empty(), |ui| {
+                                button_with_icon(ui, "Accept invitation", Some(Icon::Check), ButtonTone::Secondary)
+                            }).inner {
+                                join_icloud = Some(url.trim().to_owned());
                             }
                         }
                     });
+                }
+                if icloud && form.pending_backup.is_none() && !restoring_primary {
+                    let target = form.catalog.as_ref().filter(|_| form.selection.len() == 1).and_then(|catalog| {
+                        let file = catalog.files.get(*form.selection.first()?)?;
+                        if !file.id.ends_with(':') || catalog.connection.account_id.is_empty() {
+                            return None;
+                        }
+                        let mut target = catalog.connection.clone();
+                        target.remote_file_id.clone_from(&file.id);
+                        target.remote_name.clone_from(&file.name);
+                        Some(target)
+                    });
+                    if ui.add_enabled_ui(target.is_some(), |ui| {
+                        button_with_icon(ui, "Delete vault", Some(Icon::Trash), ButtonTone::Danger)
+                    }).inner {
+                        form.icloud_delete = target;
+                    }
                 }
             });
         };
@@ -11077,7 +11269,9 @@ impl SifraApp {
             });
             modal_escape(&modal)
         };
-        if escape && busy {
+        if form.icloud_delete.is_some() && (cancel_icloud_delete || escape) {
+            form.icloud_delete = None;
+        } else if escape && busy {
             self.cancel_browser_sign_in();
         } else if go_back || escape {
             if folder_list {
@@ -11127,6 +11321,17 @@ impl SifraApp {
                 self.settings.vault_error = None;
                 self.settings.vault_notice = Some("Accepting iCloud invitation".into());
                 self.queue_foreground_cloud_job(CloudJob::JoinICloud(form.config.clone(), url));
+            }
+        }
+        if let Some(target) = delete_icloud {
+            form.icloud_delete = None;
+            match self.check_cloud_open(false) {
+                Ok(()) => {
+                    self.settings.vault_error = None;
+                    self.settings.vault_notice = Some("Deleting vault from iCloud".into());
+                    self.queue_foreground_cloud_job(CloudJob::DeleteICloudVault(target));
+                }
+                Err(error) => self.settings.vault_error = Some(error),
             }
         }
         if browse {
@@ -11192,23 +11397,34 @@ impl SifraApp {
         }
         let mut submitted = false;
         self.draw_cloud_open_form(ui, false);
-        if self.settings.vault_form.as_ref().is_some_and(|form| form.create && form.import_source.is_none()) {
+        if let Some(importing) = self.settings.vault_form.as_ref().filter(|form| form.create)
+            .map(|form| form.import_source.is_some())
+        {
             let mut cancel = false;
             let mut actions = Vec::new();
-            let modal = form_modal(ui.ctx(), "create-local-vault").show(ui.ctx(), |ui| {
-                set_form_width(ui, 440.0);
-                cancel = form_header(ui, "Create vault", "Cancel", true);
+            let (id, title, icon) = if importing {
+                ("import-local-vault", "Import vault", Icon::Folder)
+            } else {
+                ("create-local-vault", "Create vault", Icon::Plus)
+            };
+            let modal = form_modal(ui.ctx(), id).show(ui.ctx(), |ui| {
+                set_form_width(ui, if importing { 520.0 } else { 440.0 });
+                cancel = form_header(ui, title, "Cancel", true);
                 let form = self.settings.vault_form.as_mut().unwrap();
+                if let Some(source) = &mut form.import_source {
+                    settings_text(ui, "Export file path", source, "import-source", false);
+                }
                 settings_text(ui, "Vault name", &mut form.name, "new-local-vault-name", false);
                 let pending = form.recovery.words.is_empty();
                 if let Err(error) = form.recovery.show(ui, &form.name, &mut actions) {
                     self.settings.vault_error = Some(error);
                 }
                 if let Some(error) = &self.settings.vault_error { error_line(ui, error); }
-                let enabled = !form.name.trim().is_empty() && (pending || form.recovery.saved);
+                let enabled = !form.name.trim().is_empty() && (pending || form.recovery.saved)
+                    && form.import_source.as_ref().is_none_or(|source| !source.trim().is_empty());
                 if form_actions(ui, |ui| ui.add_enabled_ui(enabled, |ui| {
-                    let label = if pending { "Continue" } else { "Create vault" };
-                    button_with_icon(ui, label, Some(Icon::Plus), ButtonTone::Primary)
+                    let label = if pending { "Continue" } else { title };
+                    button_with_icon(ui, label, Some(icon), ButtonTone::Primary)
                 }).inner) {
                     if pending {
                         match crate::vault_file::RecoverySecret::generate() {
@@ -11233,12 +11449,10 @@ impl SifraApp {
             return;
         }
         ui.scope(|ui| {
-            if let Some(form) = &self.settings.vault_form {
-                let title = if form.import_source.is_some() { "Import vault" }
-                    else if form.create { "Create vault" } else { "Open local vault" };
+            if self.settings.vault_form.is_some() {
                 Self::settings_group(ui, |ui| {
-                    ui.label(theme::heading(title, 16.0));
-                    submitted = self.draw_managed_vault_form(ui);
+                    ui.label(theme::heading("Open local vault", 16.0));
+                    submitted = self.draw_open_local_vault_form(ui);
                 });
             }
             if let Some(error) = &self.settings.vault_error {
@@ -11250,48 +11464,24 @@ impl SifraApp {
         if submitted { self.submit_managed_vault(); }
     }
 
-    fn draw_managed_vault_form(&mut self, ui: &mut egui::Ui) -> bool {
+    fn draw_open_local_vault_form(&mut self, ui: &mut egui::Ui) -> bool {
         let mut submitted = false;
         let mut pairing_path = None;
-        let mut actions = Vec::new();
         if let Some(form) = &mut self.settings.vault_form {
-            if let Some(source) = &mut form.import_source {
-                settings_text(ui, "Export file path", source, "import-source", false);
-                settings_text(ui, "Vault name", &mut form.name, "import-vault-name", false);
-            }
-            let path_label = if form.import_source.is_some() { "Vault file path (optional)" } else { "Vault file path" };
-            settings_text(ui, path_label, &mut form.path, "managed-vault-path", false);
-            if !form.create && HAS_NATIVE_PICKER && button_with_icon(ui, "Choose file", Some(Icon::Folder), ButtonTone::Secondary) {
+            settings_text(ui, "Vault file path", &mut form.path, "managed-vault-path", false);
+            if HAS_NATIVE_PICKER && button_with_icon(ui, "Choose file", Some(Icon::Folder), ButtonTone::Secondary) {
                 if let Some(path) = pick_vault_file() {
                     form.path = storage::pretty_path(&path);
                 }
             }
-            if !form.create {
-                recovery_words_input(ui, "Recovery Words (for a vault from another device)", &mut form.password, "managed-vault-password");
-                if ui.add_enabled(!form.path.trim().is_empty(), egui::Button::new("Pair via QR")).clicked() {
-                    pairing_path = Some(storage::resolve_vault_path(&form.path));
-                }
+            recovery_words_input(ui, "Recovery Words (for a vault from another device)", &mut form.password, "managed-vault-password");
+            if ui.add_enabled(!form.path.trim().is_empty(), egui::Button::new("Pair via QR")).clicked() {
+                pairing_path = Some(storage::resolve_vault_path(&form.path));
             }
-            if form.create {
-                if let Err(error) = form.recovery.show(ui, &form.name, &mut actions) { self.settings.vault_error = Some(error); }
-            }
-            let mut cancel = false;
-            ui.horizontal(|ui| {
-                let pending = form.create && form.recovery.words.is_empty();
-                let action = if pending { "Continue" } else if form.import_source.is_some() { "Import vault" }
-                    else if form.create { "Create vault" } else { "Open" };
-                let icon = if form.create && form.import_source.is_none() { Icon::Plus } else { Icon::Folder };
-                let enabled = !form.create || pending || form.recovery.saved;
-                if ui.add_enabled_ui(enabled, |ui| button_with_icon(ui, action, Some(icon), ButtonTone::Secondary)).inner {
-                    if pending {
-                        match crate::vault_file::RecoverySecret::generate() {
-                            Ok(secret) => form.recovery.words = secret.words(),
-                            Err(error) => self.settings.vault_error = Some(error),
-                        }
-                    } else { submitted = true; }
-                }
-                cancel = button_with_icon(ui, "Cancel", Some(Icon::X), ButtonTone::Secondary);
-            });
+            let cancel = ui.horizontal(|ui| {
+                submitted = button_with_icon(ui, "Open", Some(Icon::Folder), ButtonTone::Secondary);
+                button_with_icon(ui, "Cancel", Some(Icon::X), ButtonTone::Secondary)
+            }).inner;
             if cancel {
                 self.settings.vault_form = None;
                 self.settings.vault_error = None;
@@ -11300,7 +11490,6 @@ impl SifraApp {
         if let Some(path) = pairing_path {
             if let Err(error) = self.begin_pairing_with_path(true, path) { self.settings.vault_error = Some(error); }
         }
-        for action in actions { self.apply_action(action, ui.ctx()); }
         submitted
     }
 

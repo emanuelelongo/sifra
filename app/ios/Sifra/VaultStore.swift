@@ -1704,6 +1704,32 @@ final class VaultStore: ObservableObject {
         (owner ?? self).configureAutoFill()
     }
 
+    func deleteICloudVault(_ target: IOSCloudLink) async throws {
+        let root = owner ?? self
+        guard !root.isLocked, target.canManageICloudSharing, !target.accountID.isEmpty else {
+            throw SifraError("Unlock Sifra and select an iCloud vault you own.")
+        }
+        let contexts = [root] + Array(root.vaultContexts.values)
+        guard contexts.allSatisfy({ !$0.cloudBusy }) else {
+            throw SifraError("Wait for the current cloud operation to finish.")
+        }
+        let matches: (VaultStore) -> Bool = { vault in
+            vault.cloudLink.provider == .icloud && vault.cloudLink.fileID == target.fileID
+                && vault.cloudLink.accountID == target.accountID
+        }
+        let blocked = contexts.filter { $0 === root || matches($0) }
+        blocked.forEach { $0.cloudBusy = true }
+        defer { blocked.forEach { $0.finishCloudOperation() } }
+        _ = try await SifraICloud.request("delete", link: target)
+        CloudSyncService.shared.disconnectDeletedICloudVault(target)
+        for vault in ([root] + Array(root.vaultContexts.values)) where matches(vault) {
+            root.reviewedKeyChanges.removeValue(forKey: vault.vaultURL)
+            vault.cloudLink = IOSCloudLink()
+            vault.cloudConflict = nil
+        }
+        if !root.isLocked { root.configureAutoFill() }
+    }
+
     func recoverCloudKey(_ remote: IOSCloudRemote, words: String = "",
                          pairing: SifraCore.Pairing? = nil, reply: String = "") throws {
         guard let session, let archiveKey = (owner ?? self).archiveKey, !cloudBusy, !isLocked,

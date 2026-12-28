@@ -63,6 +63,11 @@ pub(crate) fn join(url: &str, config: &CloudConfig) -> Result<(), CloudError> {
     Ok(())
 }
 
+pub(crate) fn delete_vault(config: &CloudConfig) -> Result<(), CloudError> {
+    request("delete", config, "", None, "")?;
+    Ok(())
+}
+
 #[cfg(not(target_os = "macos"))]
 fn request(
     _: &str,

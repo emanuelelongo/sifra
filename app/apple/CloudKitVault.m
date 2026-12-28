@@ -209,6 +209,30 @@ void SifraCloudKitRequest(NSDictionary<NSString *, id> *request, NSData *bytes, 
         BOOL shared = ![zone.ownerName isEqualToString:CKCurrentUserDefaultName];
         CKDatabase *database = shared ? cloud.sharedCloudDatabase : cloud.privateCloudDatabase;
         CKRecordID *recordID = vaultRecordID(zone);
+        if ([action isEqualToString:@"delete"]) {
+            if (shared || ![request[@"account"] length] || ![request[@"name"] length]) {
+                complete(nil, nil, failure(2, @"Only the owner can delete an iCloud vault."));
+                return;
+            }
+            fetchVault(database, recordID, NO, ^(CKRecord *record, NSError *error) {
+                if (error) {
+                    if (isMissing(error)) complete(@{}, nil, nil);
+                    else complete(nil, nil, error);
+                    return;
+                }
+                NSDictionary *info = record ? vaultInfo(record, location) : nil;
+                if (![info[@"name"] isEqualToString:request[@"name"]]) {
+                    complete(nil, nil, failure(2, @"The iCloud vault changed. Reopen the vault list and try again."));
+                    return;
+                }
+                // Each vault has its own zone. Deleting it also ends zone-wide sharing.
+                [database deleteRecordZoneWithID:zone completionHandler:^(CKRecordZoneID *deleted, NSError *error) {
+                    if (deleted || isMissing(error)) complete(@{}, nil, nil);
+                    else complete(nil, nil, error ?: failure(2, @"iCloud did not confirm the deletion."));
+                }];
+            });
+            return;
+        }
         fetchVault(database, recordID, [action isEqualToString:@"get"], ^(CKRecord *record, NSError *error) {
             BOOL missing = isMissing(error);
             if (error && !missing) { complete(nil, nil, error); return; }

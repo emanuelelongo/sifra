@@ -2080,6 +2080,7 @@ struct OpenVaultView: View {
     @State private var choosingLocalFile = false
     @State private var iCloudInvitation = ""
     @State private var showingICloudInvitation = false
+    @State private var iCloudVaultToDelete: IOSCloudVaultFile?
     @State private var s3 = IOSCloudLink(provider: .s3, objectKey: "")
     @State private var accessKey = ""
     @State private var secretKey = ""
@@ -2110,6 +2111,10 @@ struct OpenVaultView: View {
 
     private var asPrimary: Bool { pending == nil ? openingPrimary : !store.hasVault }
 
+    private var selectedOwnedICloudVault: IOSCloudVaultFile? {
+        guard let catalog, catalog.link.provider == .icloud, selection.count == 1 else { return nil }
+        return catalog.files.first { selection.contains($0.id) && $0.id.hasSuffix(":") }
+    }
 
     private var showingCloudFolder: Bool {
         guard let catalog, pending == nil else { return false }
@@ -2147,12 +2152,21 @@ struct OpenVaultView: View {
                     if catalog == nil { sourceAction("List vaults", icon: "list.bullet", action: loadFiles) }
                     if pending == nil {
                         sourceAction("Join shared vault", icon: "person.crop.circle.badge.plus") { showingICloudInvitation.toggle() }
-                        if showingICloudInvitation {
+                            .disabled(!selection.isEmpty)
+                            .opacity(selection.isEmpty ? 1 : 0.45)
+                        if showingICloudInvitation && selection.isEmpty {
                             SifraTextField(placeholder: "iCloud invitation link", text: $iCloudInvitation)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                             sourceAction("Accept invitation", icon: "checkmark", action: joinICloudVault)
                                 .disabled(iCloudInvitation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                        if openLocal != nil && !openingPrimary {
+                            sourceAction("Delete vault", icon: "trash", role: .destructive) {
+                                iCloudVaultToDelete = selectedOwnedICloudVault
+                            }
+                            .disabled(selectedOwnedICloudVault == nil)
+                            .opacity(selectedOwnedICloudVault == nil ? 0.45 : 1)
                         }
                     }
                 }
@@ -2199,6 +2213,15 @@ struct OpenVaultView: View {
             case .success(let url): openLocal?(url)
             case .failure(let failure): error = failure.localizedDescription
             }
+        }
+        .alert("Delete vault from iCloud?", isPresented: Binding(
+            get: { iCloudVaultToDelete != nil },
+            set: { if !$0 { iCloudVaultToDelete = nil } }
+        ), presenting: iCloudVaultToDelete) { file in
+            Button("Delete from iCloud", role: .destructive) { deleteICloudVault(file) }
+            Button("Cancel", role: .cancel) {}
+        } message: { file in
+            Text("“\(file.name)” will be permanently deleted from iCloud and any sharing will end. Copies on devices are kept.")
         }
         .sifraSheet(item: $download, onDismiss: {
             if openedCloudVault {
@@ -2262,10 +2285,10 @@ struct OpenVaultView: View {
         .disabled(working)
     }
 
-    private func sourceAction(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func sourceAction(_ title: String, icon: String, role: ButtonRole? = nil, action: @escaping () -> Void) -> some View {
+        Button(role: role, action: action) {
             Label(title, systemImage: icon)
-                .foregroundStyle(appearance.accent)
+                .foregroundStyle(role == .destructive ? SifraTheme.red : appearance.accent)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .contentShape(Rectangle())
         }
@@ -2318,6 +2341,27 @@ struct OpenVaultView: View {
         if let catalog { CloudSyncService.shared.discardCredential(catalog.link.credentialID) }
         catalog = nil
         selection = []
+    }
+
+    private func deleteICloudVault(_ file: IOSCloudVaultFile) {
+        guard !working, let catalog, provider == .icloud,
+              selectedOwnedICloudVault?.id == file.id else { return }
+        var target = catalog.link
+        target.fileID = file.id
+        target.remoteName = file.name
+        working = true
+        error = nil
+        operation = Task {
+            defer { working = false }
+            do {
+                try await store.deleteICloudVault(target)
+                guard !Task.isCancelled else { return }
+                self.catalog = IOSCloudCatalog(link: catalog.link, files: catalog.files.filter { $0.id != file.id })
+                selection.remove(file.id)
+            } catch {
+                if !Task.isCancelled { self.error = error.localizedDescription }
+            }
+        }
     }
 
     private func joinICloudVault() {

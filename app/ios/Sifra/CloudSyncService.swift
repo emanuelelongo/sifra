@@ -253,6 +253,14 @@ final class CloudSyncService: NSObject, ObservableObject, ASWebAuthenticationPre
         }
     }
 
+    func disconnectDeletedICloudVault(_ target: IOSCloudLink) {
+        for (location, existing) in links() where sharesDestination(existing, target) {
+            guard let url = url(for: location) else { continue }
+            disconnect(for: url)
+            removeBaseline(for: url)
+        }
+    }
+
     func connect(_ draft: IOSCloudLink, to vaultURL: URL, s3AccessKey: String = "", s3SecretKey: String = "",
                  requireSameVault: Bool = false, expectedFileID: String = "", saveLink: Bool = true) async throws -> (IOSCloudLink, IOSCloudRemote?) {
         var link = draft
@@ -536,7 +544,7 @@ final class CloudSyncService: NSObject, ObservableObject, ASWebAuthenticationPre
             if remote.revision != link.revision || remote.readOnly {
                 throw IOSCloudError.remoteConflict(remote)
             }
-        } else if !link.revision.isEmpty {
+        } else if !link.revision.isEmpty || (link.provider == .icloud && initialBytes == nil) {
             throw IOSCloudError.message("The linked cloud vault is missing. Sifra did not recreate it automatically.")
         }
         let result: (String, String)

@@ -7,7 +7,7 @@
 | Name | Sifra Password Manager |
 | Subtitle | Passwords, passkeys & codes |
 | Primary category | Productivity |
-| Version | 0.1.0 |
+| Version | 0.1.1 |
 | Keywords | password manager,autofill,authenticator,2fa,totp,vault,offline,backup |
 | Support URL | https://sifra.0x7f.it/support/ |
 | Privacy policy URL | https://sifra.0x7f.it/privacy/ |
