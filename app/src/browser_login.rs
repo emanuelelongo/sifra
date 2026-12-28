@@ -2,7 +2,7 @@ use crate::browser_site::{
     https_origin, login_identifiers, saved_website_origin, LoginIdentifiers,
 };
 use crate::model::{now_secs, totp_code, Entry, Field, FieldKind, Section, Vault};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use url::Url;
 
 pub fn origin(value: &str) -> Result<String, String> {
@@ -15,6 +15,10 @@ fn fields(section: &Section, site: &str) -> Option<(usize, LoginIdentifiers)> {
     }) {
         return None;
     }
+    Some((password_field(section)?, login_identifiers(section)))
+}
+
+fn password_field(section: &Section) -> Option<usize> {
     let mut passwords = section.fields.iter().enumerate().filter(|(_, field)| {
         field.label.eq_ignore_ascii_case("Password") && field.kind == FieldKind::Password
     });
@@ -22,7 +26,7 @@ fn fields(section: &Section, site: &str) -> Option<(usize, LoginIdentifiers)> {
     passwords
         .next()
         .is_none()
-        .then(|| (password, login_identifiers(section)))
+        .then_some(password)
 }
 
 #[derive(Serialize)]
@@ -45,6 +49,7 @@ pub struct Credential<'a> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchEntry<'a> {
+    id: &'a str,
     title: String,
     username: Option<String>,
     website: Option<String>,
@@ -62,12 +67,97 @@ pub fn search_entries<'a>(entries: &'a [Entry], vault_name: &'a str, terms: &'a 
             .chain(entry.tags.iter().map(String::as_str)).chain(usernames.iter().copied())
             .chain(websites.iter().map(String::as_str)).collect::<Vec<_>>().join(" ").to_lowercase();
         terms.iter().all(|term| text.contains(term)).then(|| SearchEntry {
+            id: &entry.id,
             title: entry.title.chars().take(256).collect(),
             username: usernames.first().map(|value| value.chars().take(256).collect()),
             website: websites.into_iter().next(),
             vault_name,
         })
     })
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ManualFill {
+    Username,
+    Password,
+    Both,
+}
+
+fn manual_username(section: &Section) -> Option<&str> {
+    login_identifiers(section).read(section).map(|index| section.fields[index].value.as_str())
+}
+
+fn manual_password(section: &Section) -> Option<&str> {
+    if let Some(value) = password_field(section).map(|index| section.fields[index].value.as_str()).filter(|value| !value.is_empty()) {
+        return Some(value);
+    }
+    let mut passwords = section.fields.iter()
+        .filter(|field| field.kind == FieldKind::Password && !field.value.is_empty());
+    let first = passwords.next()?;
+    passwords.next().is_none().then_some(first.value.as_str())
+}
+
+fn website_field(section: &Section) -> Option<usize> {
+    section.fields.iter().position(|field| website_label(field, "Website"))
+        .or_else(|| section.fields.iter().position(|field| website_label(field, "URL")))
+}
+
+fn website_label(field: &Field, label: &str) -> bool {
+    matches!(field.kind, FieldKind::Url | FieldKind::Text) && field.label.eq_ignore_ascii_case(label)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ManualSection<'a> {
+    id: &'a str,
+    title: &'a str,
+    username: Option<String>,
+    has_password: bool,
+    has_website: bool,
+    website: Option<String>,
+}
+
+pub fn manual_sections(entry: &Entry) -> impl Iterator<Item = ManualSection<'_>> {
+    entry.sections.iter().map(|section| ManualSection {
+        id: &section.id,
+        title: &section.title,
+        username: manual_username(section).map(|value| value.chars().take(256).collect()),
+        has_password: manual_password(section).is_some(),
+        has_website: website_field(section).is_some_and(|index| !section.fields[index].value.trim().is_empty()),
+        website: website_field(section).and_then(|index| saved_website_origin(&section.fields[index].value)),
+    })
+}
+
+pub fn manual_fill<'a>(entry: &'a Entry, section: &str, fields: ManualFill) -> Result<Credential<'a>, String> {
+    let section = entry.sections.iter().find(|candidate| candidate.id == section)
+        .ok_or("This login is no longer available.")?;
+    let username = match fields {
+        ManualFill::Username | ManualFill::Both => manual_username(section).ok_or("This login has no username.")?,
+        ManualFill::Password => "",
+    };
+    let password = match fields {
+        ManualFill::Password | ManualFill::Both => manual_password(section).ok_or("This login has no password.")?,
+        ManualFill::Username => "",
+    };
+    Ok(Credential { username, password })
+}
+
+pub fn set_website(entry: &mut Entry, section: &str, site: &str, revision: i64) -> Result<(), String> {
+    if entry.updated_at != revision {
+        return Err("The entry changed. Open it again before updating the website.".into());
+    }
+    let section = entry.sections.iter_mut().find(|candidate| candidate.id == section)
+        .ok_or("This login is no longer available.")?;
+    if let Some(index) = website_field(section) {
+        let field = &mut section.fields[index];
+        field.value = site.to_owned();
+        field.change_kind(FieldKind::Url);
+    } else {
+        section.fields.push(Field::new("Website", site, FieldKind::Url));
+    }
+    entry.updated_at = now_secs().max(entry.updated_at.saturating_add(1));
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -252,6 +342,26 @@ mod tests {
         assert_eq!(search_entries(&vault.entries, "family", &["travel".into()]).count(), 1);
         assert_eq!(search_entries(&vault.entries, "family", &["alice".into(), "example.test".into(), "family".into()]).count(), 1);
         assert_eq!(search_entries(&vault.entries, "family", &["secret phrase".into()]).count(), 0);
+    }
+
+    #[test]
+    fn manual_fill_selects_credentials_without_changing_site_matching() {
+        let site = "https://login.example.test";
+        let mut vault = Vault::empty();
+        let mut entry = Entry::blank();
+        let section = entry.sections[0].id.clone();
+        entry.sections[0].fields[0].value = "alice".into();
+        entry.sections[0].fields[1].value = "password".into();
+        assert_eq!(manual_fill(&entry, &section, ManualFill::Username).unwrap().password, "");
+        assert_eq!(manual_fill(&entry, &section, ManualFill::Password).unwrap().username, "");
+        assert_eq!(manual_fill(&entry, &section, ManualFill::Both).unwrap().password, "password");
+        let revision = entry.updated_at;
+        set_website(&mut entry, &section, site, revision).unwrap();
+        assert!(set_website(&mut entry, &section, "https://other.example.test", revision).is_err());
+        vault.entries.push(entry);
+        assert_eq!(fill(&vault, site, &section).unwrap().username, "alice");
+        assert!(fill(&vault, "https://other.example.test", &section).is_err());
+        assert_eq!(manual_fill(&vault.entries[0], &section, ManualFill::Both).unwrap().username, "alice");
     }
 
     #[test]

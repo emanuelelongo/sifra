@@ -554,6 +554,7 @@ async function operate(message) {
   if (message.type === "desktop-status") return native({ type: "status" });
   if (message.type === "choose-vault") return requireUnlocked({ type: "choose-vault", vault: message.vault });
   if (message.type === "search-entries") return requireUnlocked({ type: "search-entries", query: message.query });
+  if (message.type === "manual-entry") return requireUnlocked({ type: "manual-entry", vault: message.vault, id: message.id });
   if (message.type === "cancel-save") {
     if (pendingCapture?.nonce === message.nonce) pendingCapture = undefined;
     return;
@@ -569,6 +570,20 @@ async function operate(message) {
   const target = message.target;
   const current = await page(target, "inspect");
   checkPage(target, current);
+  if (message.type === "manual-fill" || message.type === "set-entry-website") {
+    const { type, vault, id, section, revision, fields } = message;
+    const entry = { type, origin: current.origin, vault, id, section, revision };
+    if (type === "set-entry-website") return requireUnlocked(entry);
+    const username = current.fillMode === "username" || current.canFillUsername;
+    const password = current.fillMode === "password";
+    if (current.fillMode !== target.fillMode || !{ username, password, both: username && password }[fields]
+        || !["username", "password", "both"].includes(fields)) {
+      throw "The sign-in fields changed. Open Sifra again.";
+    }
+    const { credential } = await requireUnlocked({ ...entry, fields });
+    await page(target, "fill-manual", { ...credential, fillMode: current.fillMode });
+    return;
+  }
   const usernameOnly = current.fillMode === "username";
   const canSave = usernameOnly || current.canSave;
   const captureOperation = usernameOnly ? "capture-username" : "capture";

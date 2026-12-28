@@ -65,7 +65,7 @@ function showConnection({ state, unlockMethod: method }) {
 }
 
 function showPanel(panel) {
-  for (const id of ["connection", "site", "save", "settings", "auto-save", "global-search", "passkey", "passkey-entries"]) element(id).hidden = id !== panel;
+  for (const id of ["connection", "site", "save", "settings", "auto-save", "global-search", "manual-entry", "passkey", "passkey-entries"]) element(id).hidden = id !== panel;
 }
 
 async function refresh() {
@@ -235,25 +235,18 @@ async function searchAll(query, sequence) {
     if (sequence !== searchSequence || element("global-search").hidden) return;
     for (const entry of entries) {
       const row = document.createElement("li");
-      row.className = "login search-result";
+      const open = document.createElement("button");
+      open.type = "button";
+      open.className = "secondary login";
       const title = document.createElement("strong");
       title.textContent = entry.title || "Untitled entry";
       title.className = "ellipsis";
       const details = document.createElement("span");
       details.className = "muted ellipsis";
       details.textContent = [entry.username, entry.website && new URL(entry.website).host, entry.vaultName].filter(Boolean).join(" · ");
-      row.append(title, details);
-      if (entry.website?.startsWith("https://")) {
-        const open = document.createElement("button");
-        open.className = "secondary";
-        open.type = "button";
-        open.textContent = "Open website";
-        open.addEventListener("click", () => action(async () => {
-          await extensionApi.tabs.create({ url: entry.website });
-          window.close();
-        }));
-        row.append(open);
-      }
+      open.append(title, details);
+      open.addEventListener("click", () => action(() => showManualEntry(entry)));
+      row.append(open);
       list.append(row);
     }
     info.textContent = more ? "More than 50 matches. Refine your search." : entries.length ? "" : "No matching entries.";
@@ -263,6 +256,72 @@ async function searchAll(query, sequence) {
     }
   }
 }
+
+async function showManualEntry(entry) {
+  const { id, vault } = entry;
+  if (!id || !vault) throw "Update and restart Sifra Desktop to open entries from search.";
+  const { sections, revision, readOnly } = await request("manual-entry", { id, vault });
+  const { target } = context;
+  element("manual-title").textContent = entry.title || "Untitled entry";
+  element("manual-target").textContent = target ? `Current site: ${target.origin}` : "Open an HTTPS page to fill or save a website.";
+  const list = element("manual-sections");
+  list.replaceChildren();
+  for (const section of sections) {
+    const row = document.createElement("li");
+    const title = document.createElement("strong");
+    title.textContent = section.title || section.username || (sections.length > 1 ? `Section ${list.children.length + 1}` : "");
+    title.className = "ellipsis";
+    if (title.textContent) row.append(title);
+    const website = document.createElement("div");
+    website.className = "muted";
+    website.textContent = section.website ? `Saved website: ${section.website}`
+      : section.hasWebsite ? "Saved website isn’t HTTPS." : "No website saved.";
+    row.append(website);
+    const actions = document.createElement("div");
+    actions.className = "manual-actions";
+    const selection = { target, id, vault, section: section.id, revision };
+    const canFillUsername = section.username && (target?.fillMode === "username" || target?.canFillUsername);
+    const canFillPassword = section.hasPassword && target?.fillMode === "password";
+    for (const [enabled, fields, label] of [
+      [canFillUsername, "username", "Fill username"],
+      [canFillPassword, "password", "Fill password"],
+      [canFillUsername && canFillPassword, "both", "Fill both"],
+    ]) {
+      if (!enabled) continue;
+      const fill = document.createElement("button");
+      fill.type = "button";
+      fill.className = "secondary";
+      fill.textContent = label;
+      fill.addEventListener("click", () => action(async () => {
+        await request("manual-fill", { ...selection, fields });
+        window.close();
+      }));
+      actions.append(fill);
+    }
+    if (target && !readOnly && target.origin !== section.website) {
+      const save = document.createElement("button");
+      save.type = "button";
+      save.className = "secondary";
+      save.textContent = section.hasWebsite ? "Update website" : "Save current website";
+      save.addEventListener("click", () => action(async () => {
+        await request("set-entry-website", selection);
+        await showManualEntry(entry);
+        status("Website saved.");
+      }));
+      actions.append(save);
+    }
+    if (actions.children.length) row.append(actions);
+    list.append(row);
+  }
+  showPanel("manual-entry");
+  element("manual-back").focus();
+}
+
+element("manual-back").addEventListener("click", () => {
+  showPanel("global-search");
+  element("global-query").dispatchEvent(new Event("input"));
+  element("global-query").focus();
+});
 
 element("connection").addEventListener("submit", event => {
   event.preventDefault();
@@ -323,7 +382,7 @@ element("open-global-search").addEventListener("click", () => {
   showPanel("global-search");
   element("global-query").focus();
 });
-element("close-global-search").addEventListener("click", showSite);
+element("close-global-search").addEventListener("click", () => action(refresh));
 element("global-query").addEventListener("input", event => {
   clearTimeout(searchTimer);
   const query = event.currentTarget.value.trim();

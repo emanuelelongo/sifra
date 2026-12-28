@@ -182,8 +182,8 @@ li + li { border-top: 1px solid var(--border); }
 .login .muted { grid-row: 2; font-weight: 400; }
 .login .muted:empty { display: none; }
 .login .fill { grid-area: 1 / 2 / span 2; color: var(--accent); font-size: 14px; }
-.search-result { padding: 8px 0; }
-.search-result button { grid-area: 1 / 2 / span 2; font-size: 14px; }
+#manual-sections li { padding: 10px 0; overflow-wrap: anywhere; }
+.manual-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .ellipsis { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 #passkey-entry-vault, #passkey-entry-search { margin-top: 8px; }

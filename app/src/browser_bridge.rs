@@ -90,6 +90,25 @@ pub enum Request {
     SearchEntries {
         query: String,
     },
+    ManualEntry {
+        vault: String,
+        id: String,
+    },
+    ManualFill {
+        origin: String,
+        vault: String,
+        id: String,
+        section: String,
+        revision: i64,
+        fields: crate::browser_login::ManualFill,
+    },
+    SetEntryWebsite {
+        origin: String,
+        vault: String,
+        id: String,
+        section: String,
+        revision: i64,
+    },
     Fill {
         origin: String,
         vault: String,

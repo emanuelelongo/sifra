@@ -165,7 +165,7 @@ impl SifraApp {
         if self.cloud_jobs_running()
             && matches!(
                 request,
-                Request::Save { .. } | Request::SaveReviewedLogin { .. }
+                Request::Save { .. } | Request::SaveReviewedLogin { .. } | Request::SetEntryWebsite { .. }
             )
         {
             return failure("busy", "Wait for the vault sync to finish and try again.");

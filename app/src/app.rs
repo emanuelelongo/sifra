@@ -1465,18 +1465,19 @@ mod editor_tests {
         {
             let site = "https://example.com";
             assert!(app.browser_other_logins(site, 100).is_empty());
-            assert!(app.browser_vault(&work_vault_id).is_err());
+            assert!(app.browser_vault(&work_vault_id, false).is_err());
             app.show_vault_selection(None).unwrap();
             let logins = app.browser_other_logins(site, 100);
             assert_eq!(logins.len(), 1);
             assert_eq!(logins[0]["vault"], work_vault_id);
             assert_eq!(logins[0]["vaultName"], "work");
             let section = logins[0]["id"].as_str().unwrap();
-            let vault = app.browser_vault(&work_vault_id).unwrap();
+            let vault = app.browser_vault(&work_vault_id, false).unwrap();
             assert!(crate::browser_login::fill(&vault, site, section).is_ok());
             assert!(crate::browser_login::fill(&vault, "https://other.example.com", section).is_err());
             app.show_vault_selection(Some(personal.clone())).unwrap();
-            assert!(app.browser_vault(&work_vault_id).is_err());
+            assert!(app.browser_vault(&work_vault_id, false).is_err());
+            assert!(app.browser_vault(&work_vault_id, true).is_ok());
             let search = app.browser_search_entries("WORK work-user");
             assert_eq!(search["entries"].as_array().unwrap().len(), 1);
             assert_eq!(search["entries"][0]["vaultName"], "work");
@@ -1496,6 +1497,17 @@ mod editor_tests {
             assert!(duplicate["newLogins"].is_null());
             assert!(duplicate["updates"].as_array().unwrap().is_empty());
             app.open_browsing_vault(personal.clone()).unwrap();
+            let (entry_id, revision) = {
+                let vault = app.browser_vault(&work_vault_id, true).unwrap();
+                let entry = vault.entries.iter().find(|entry| entry.sections.iter().any(|candidate| candidate.id == section)).unwrap();
+                (entry.id.clone(), entry.updated_at)
+            };
+            let new_site = "https://login.example.com";
+            app.browser_set_entry_website(&work_vault_id, &entry_id, section, new_site, revision).unwrap();
+            assert_eq!(app.vault_path, personal);
+            let vault = app.browser_vault(&work_vault_id, true).unwrap();
+            assert!(crate::browser_login::fill(&vault, new_site, section).is_ok());
+            assert!(crate::browser_login::fill(&vault, site, section).is_err());
         }
         app.lock();
         let (replacement, _) = crate::vault_file::create(&Vault::empty()).unwrap();
@@ -12686,14 +12698,15 @@ impl SifraApp {
         Some("password")
     }
 
-    fn browser_vault(&self, id: &str) -> Result<std::borrow::Cow<'_, Vault>, String> {
+    fn browser_vault(&self, id: &str, search_all: bool) -> Result<std::borrow::Cow<'_, Vault>, String> {
         let current = self.vault.as_ref().ok_or("Unlock Sifra first.")?;
         if current.vault_id == id { return Ok(std::borrow::Cow::Borrowed(current)); }
-        if self.all_vaults {
+        if self.all_vaults || search_all {
             if let Some(profile) = self.config.recent_vaults.iter().find(|profile| {
-                profile.vault_id == id && self.other_entries.contains_key(Path::new(&profile.vault_path))
+                profile.vault_id == id && (search_all || self.other_entries.contains_key(Path::new(&profile.vault_path)))
             }) {
                 let (vault, _, _) = self.open_managed_vault(Path::new(&profile.vault_path), &profile.managed_id)?;
+                if vault.vault_id != id { return Err("This vault is unavailable.".into()); }
                 return Ok(std::borrow::Cow::Owned(vault));
             }
         }
@@ -12756,17 +12769,21 @@ impl SifraApp {
             for profile in std::iter::once(&self.config.vault).chain(&self.config.recent_vaults) {
                 let path = Path::new(&profile.vault_path);
                 let opened;
-                let entries = if path == self.vault_path {
+                let vault = if path == self.vault_path {
                     let Some(vault) = self.vault.as_ref() else { break };
-                    &vault.entries
+                    vault
                 } else {
                     let Ok((vault, _, _)) = self.open_managed_vault(path, &profile.managed_id) else { continue };
                     opened = vault;
-                    &opened.entries
+                    &opened
                 };
                 let name = self.vault_name(path);
-                results.extend(crate::browser_login::search_entries(entries, &name, &terms)
-                    .take(51 - results.len()).map(|result| json!(result)));
+                results.extend(crate::browser_login::search_entries(&vault.entries, &name, &terms)
+                    .take(51 - results.len()).map(|result| {
+                        let mut row = json!(result);
+                        row["vault"] = json!(vault.vault_id);
+                        row
+                    }));
                 if results.len() == 51 { break; }
             }
         }
@@ -12835,6 +12852,25 @@ impl SifraApp {
 
     fn save_browser_vault(&mut self) -> Result<(), String> {
         if self.screen == Screen::Locked { self.write_local_vault() } else { self.save_vault() }
+    }
+
+    fn browser_set_entry_website(&mut self, vault_id: &str, id: &str, section: &str, site: &str, revision: i64) -> Result<(), String> {
+        self.with_browser_save_target(vault_id, |app| {
+            if app.config.vault.cloud.read_only { return Err("This vault is read-only.".into()); }
+            if app.mode != Mode::View || app.pending_remote.is_some() || app.cloud_busy || app.cloud_foreground
+                || app.delete_auth.is_some() || app.delete_request.is_some()
+            {
+                return Err("Finish the open edit or vault operation in Sifra, then try again.".into());
+            }
+            let vault = app.vault.as_mut().filter(|vault| vault.vault_id == vault_id).ok_or("This vault is unavailable.")?;
+            let backup = vault.clone();
+            let entry = vault.entries.iter_mut().find(|entry| entry.id == id).ok_or("This entry is no longer available.")?;
+            crate::browser_login::set_website(entry, section, site, revision)?;
+            app.save_browser_vault().map_err(|error| {
+                app.vault = Some(backup);
+                error
+            })
+        })
     }
 
     fn handle_browser(&mut self, ctx: &egui::Context, frame: &eframe::Frame, request: crate::browser_bridge::Request) -> serde_json::Value {
@@ -12948,8 +12984,25 @@ impl SifraApp {
             self.last_activity = TimeoutStart::now();
             return success(self.browser_search_entries(&query));
         }
+        if let Request::ManualEntry { vault: id, id: entry_id } = request {
+            let result = self.browser_vault(&id, true).and_then(|vault| {
+                let entry = vault.entries.iter().find(|entry| entry.id == entry_id).ok_or("This entry is no longer available.")?;
+                let sections: Vec<_> = browser_login::manual_sections(entry).collect();
+                let profile = std::iter::once(&self.config.vault).chain(&self.config.recent_vaults).find(|profile| profile.vault_id == id);
+                Ok(json!({"state":"ready", "sections":sections, "revision":entry.updated_at,
+                    "readOnly":profile.is_some_and(|profile| profile.cloud.read_only)}))
+            });
+            return match result {
+                Ok(data) => {
+                    self.last_activity = TimeoutStart::now();
+                    success(data)
+                }
+                Err(error) => failure("vault", error),
+            };
+        }
         let origin = match &request {
             Request::List { origin } | Request::Fill { origin, .. } | Request::Code { origin, .. }
+            | Request::ManualFill { origin, .. } | Request::SetEntryWebsite { origin, .. }
             | Request::Save { origin, .. } | Request::ReviewLogin { origin, .. } | Request::SaveReviewedLogin { origin, .. } => origin,
             _ => unreachable!(),
         };
@@ -12972,11 +13025,20 @@ impl SifraApp {
                     "selectedVault":self.config.vault.managed_id,
                 }))
             }
-            Request::Fill { vault: required, id, .. } => self.browser_vault(&required).and_then(|vault| {
+            Request::Fill { vault: required, id, .. } => self.browser_vault(&required, false).and_then(|vault| {
                 browser_login::fill(&vault, &site, &id)
                     .map(|credential| json!({"state":"ready", "credential":credential}))
             }),
-            Request::Code { vault: required, id, .. } => self.browser_vault(&required).and_then(|vault| {
+            Request::ManualFill { vault: required, id, section, revision, fields, .. } => self.browser_vault(&required, true).and_then(|vault| {
+                let entry = vault.entries.iter().find(|entry| entry.id == id && entry.updated_at == revision)
+                    .ok_or("The entry changed. Open it again before filling.")?;
+                browser_login::manual_fill(entry, &section, fields)
+                    .map(|credential| json!({"state":"ready", "credential":credential}))
+            }),
+            Request::SetEntryWebsite { vault: required, id, section, revision, .. } =>
+                self.browser_set_entry_website(&required, &id, &section, &site, revision)
+                    .map(|()| json!({"state":"ready"})),
+            Request::Code { vault: required, id, .. } => self.browser_vault(&required, false).and_then(|vault| {
                 browser_login::code(&vault, &site, &id, now_secs().max(0) as u64)
                     .map(|code| json!({"state":"ready", "code":code}))
             }),
