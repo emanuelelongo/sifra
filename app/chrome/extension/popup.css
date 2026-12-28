@@ -134,10 +134,10 @@ button:disabled { opacity: .58; cursor: default; }
 #open-settings { flex-shrink: 0; padding: 4px 8px; font-size: 20px; }
 .setting { display: flex; align-items: center; gap: 8px; margin: 14px 0 6px; }
 .setting input { width: auto; min-height: 0; }
-.companion-links { margin-top: 16px; }
-.companion-links summary { cursor: pointer; }
-.companion-links nav { display: grid; justify-items: start; gap: 5px; padding: 8px 0 0 16px; }
-.companion-links a { color: var(--accent); }
+.extension-about { margin-top: 16px; }
+.extension-about h3 { margin: 0; font-size: 15px; }
+.extension-about nav { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.extension-about a { color: var(--accent); }
 .login-preview { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; margin-bottom: 0; }
 .login-preview dt { color: var(--muted); }
 .login-preview dd { margin: 0; overflow-wrap: anywhere; }

@@ -16,9 +16,9 @@ The Sifra executable also accepts `--install-browser-integration` for developmen
 The popup filters logins for the current site. In **Extension settings**, use
 **Vault for website logins** to choose its vault scope. **Search all entries**
 looks across unlocked vaults independently of the current site. Open a result to
-fill the username, password, or both on the displayed HTTPS site, even when the
-entry has a different website or none. Use **Save current website** or **Update
-website** to associate the current site's address with that login.
+fill the username or password on the displayed HTTPS site, even when the
+entry has a different website or none. Use **Link website** or **Replace website
+link** to associate the current site's address with that login.
 
 ## Sign in with a passkey on macOS
 

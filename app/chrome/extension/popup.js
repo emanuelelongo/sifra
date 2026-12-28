@@ -282,10 +282,9 @@ async function showManualEntry(entry) {
     const selection = { target, id, vault, section: section.id, revision };
     const canFillUsername = section.username && (target?.fillMode === "username" || target?.canFillUsername);
     const canFillPassword = section.hasPassword && target?.fillMode === "password";
-    for (const [enabled, fields, label] of [
-      [canFillUsername, "username", "Fill username"],
-      [canFillPassword, "password", "Fill password"],
-      [canFillUsername && canFillPassword, "both", "Fill both"],
+    for (const [enabled, fields, label, confirmation] of [
+      [canFillUsername, "username", "Fill username", "Username filled."],
+      [canFillPassword, "password", "Fill password", "Password filled."],
     ]) {
       if (!enabled) continue;
       const fill = document.createElement("button");
@@ -294,7 +293,7 @@ async function showManualEntry(entry) {
       fill.textContent = label;
       fill.addEventListener("click", () => action(async () => {
         await request("manual-fill", { ...selection, fields });
-        window.close();
+        status(confirmation);
       }));
       actions.append(fill);
     }
@@ -302,7 +301,7 @@ async function showManualEntry(entry) {
       const save = document.createElement("button");
       save.type = "button";
       save.className = "secondary";
-      save.textContent = section.hasWebsite ? "Update website" : "Save current website";
+      save.textContent = section.hasWebsite ? "Replace website link" : "Link website";
       save.addEventListener("click", () => action(async () => {
         await request("set-entry-website", selection);
         await showManualEntry(entry);

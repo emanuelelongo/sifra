@@ -645,6 +645,30 @@ pub fn flat_card() -> Frame {
         .inner_margin(Margin::same(12))
 }
 
+pub fn checkbox<'a>(ui: &mut egui::Ui, checked: &'a mut bool, label: impl egui::IntoAtoms<'a>) -> Response {
+    let p = palette();
+    let fill = if *checked { p.accent } else { p.input };
+    let mark = if *checked { p.on_accent } else { p.accent };
+    ui.scope(|ui| {
+        ui.spacing_mut().icon_width = 19.0;
+        ui.spacing_mut().icon_width_inner = 10.0;
+        let widgets = &mut ui.visuals_mut().widgets;
+        for (visuals, border) in [
+            (&mut widgets.noninteractive, p.dim),
+            (&mut widgets.inactive, if *checked { p.accent } else { p.dim }),
+            (&mut widgets.hovered, p.accent),
+            (&mut widgets.active, p.text),
+        ] {
+            visuals.bg_fill = fill;
+            visuals.bg_stroke = Stroke::new(1.5_f32, border);
+            visuals.fg_stroke = Stroke::new(2.0_f32, mark);
+            visuals.corner_radius = CornerRadius::same(4);
+            visuals.expansion = 0.0;
+        }
+        ui.checkbox(checked, label)
+    }).inner
+}
+
 pub fn primary_button(ui: &mut egui::Ui, label: &str) -> Response {
     let resp = ui
         .scope(|ui| {

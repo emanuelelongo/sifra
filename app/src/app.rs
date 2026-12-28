@@ -1824,7 +1824,6 @@ impl NewVaultRecovery {
         if self.words.is_empty() { return Ok(()); }
         ui.label("Save these 24 Recovery Words to recover this vault.");
         recovery_words_box(ui, &self.words, &mut self.revealed);
-        let label = if cfg!(target_os = "macos") { "Share PDF" } else { "Save PDF" };
         if let Some(path) = self.pdf_path.as_mut() {
             settings_text(ui, "Save .pdf as", path, "new-vault-pdf", false);
         }
@@ -1833,22 +1832,19 @@ impl NewVaultRecovery {
                 actions.push(Action::Copy(self.words.to_string(), "Recovery Words".into()));
             }
             let ready = self.pdf_path.as_ref().is_none_or(|path| !path.trim().is_empty());
-            ui.add_enabled(ready, egui::Button::new(label)).clicked()
+            ui.add_enabled(ready, egui::Button::new("Save PDF")).clicked()
         }).inner;
         if save_pdf {
             if let Some(path) = self.pdf_path.as_ref() {
                 let pdf = recovery_words_pdf(&self.words, &[("Vault", name)])?;
                 write_recovery_words_pdf(storage::expand_tilde(path.trim()), &pdf)?;
-            } else {
-                #[cfg(target_os = "macos")]
-                share_recovery_words_pdf(&recovery_words_pdf(&self.words, &[("Vault", name)])?)?;
-                #[cfg(not(target_os = "macos"))]
-                if let Some(path) = pick_export_file("Save Recovery Words PDF", "Sifra Recovery Words.pdf", "pdf") {
-                    write_recovery_words_pdf(path, &recovery_words_pdf(&self.words, &[("Vault", name)])?)?;
-                } else if !HAS_NATIVE_PICKER { self.pdf_path = Some(String::new()); }
+            } else if let Some(path) = pick_export_file("Save Recovery Words PDF", "Sifra Recovery Words.pdf", "pdf") {
+                write_recovery_words_pdf(path, &recovery_words_pdf(&self.words, &[("Vault", name)])?)?;
+            } else if !HAS_NATIVE_PICKER {
+                self.pdf_path = Some(String::new());
             }
         }
-        ui.checkbox(&mut self.saved, "I saved the Recovery Words");
+        theme::checkbox(ui, &mut self.saved, "I saved the Recovery Words");
         Ok(())
     }
 
@@ -5378,7 +5374,7 @@ impl SifraApp {
                                         ui.image((texture.id(), texture.size_vec2() * 5.0));
                                     }
                                 });
-                                ui.checkbox(&mut panel.show_reply, "Show QR code");
+                                theme::checkbox(ui, &mut panel.show_reply, "Show QR code");
                             }
                         });
                     }
@@ -8886,16 +8882,6 @@ fn write_recovery_words_pdf(mut destination: PathBuf, pdf: &[u8]) -> Result<(), 
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
-fn share_recovery_words_pdf(pdf: &[u8]) -> Result<(), String> {
-    unsafe extern "C" { fn sifra_share_recovery_words_pdf(bytes: *const u8, len: usize) -> bool; }
-    if unsafe { sifra_share_recovery_words_pdf(pdf.as_ptr(), pdf.len()) } {
-        Ok(())
-    } else {
-        Err("Could not open the system share menu.".into())
-    }
-}
-
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn pick_vault_file() -> Option<PathBuf> {
     None
@@ -9906,22 +9892,18 @@ impl SifraApp {
         Self::settings_detail_title(ui, "About");
         Self::settings_group(ui, |ui| {
             ui.label(theme::heading("Sifra Password Manager", 17.0));
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.label("by");
+                ui.hyperlink_to("Emanuele Longo", "http://apps.0x7f.it/");
+            });
             ui.label(concat!("Version ", env!("CARGO_PKG_VERSION"), " · Source-available"));
             ui.hyperlink_to("Sifra website", "https://sifra.0x7f.it/");
-            ui.hyperlink_to("Apache License 2.0 with Commons Clause v1.0", "https://github.com/emanuelelongo/sifra/blob/main/LICENSE");
+            ui.hyperlink_to("Licence", "https://github.com/emanuelelongo/sifra/blob/main/LICENSE");
             ui.hyperlink_to("Source code", "https://github.com/emanuelelongo/sifra");
         });
         Self::settings_group(ui, |ui| {
-            Self::settings_section_title(ui, "Apps & extensions", None);
-            ui.hyperlink_to("Desktop app", "https://github.com/emanuelelongo/sifra/releases/latest");
-            ui.hyperlink_to("iPhone & iPad app (TestFlight)", "https://testflight.apple.com/join/2zebeyUk");
-            ui.hyperlink_to("Android app (APK)", "https://github.com/emanuelelongo/sifra/releases/latest/download/Sifra-Android-arm64-debug.apk");
-            ui.hyperlink_to("Chrome & Brave extension", "https://github.com/emanuelelongo/sifra/releases/latest/download/Sifra-Chrome-Extension.zip");
-            ui.hyperlink_to("Firefox extension", "https://github.com/emanuelelongo/sifra/releases/latest/download/Sifra-Firefox-Extension.zip");
-            ui.hyperlink_to("Browser extension setup", "https://sifra.0x7f.it/guide/sign-in/#browser-extensions");
-        });
-        Self::settings_group(ui, |ui| {
-            Self::settings_section_title(ui, "Security algorithms", None);
+            Self::settings_section_title(ui, "Cryptography notes", None);
             for (index, algorithm) in crate::about::ALGORITHMS.iter().enumerate() {
                 if index > 0 { ui.separator(); }
                 ui.label(theme::heading(algorithm.title, 14.0));
@@ -10146,14 +10128,13 @@ impl SifraApp {
                 );
                 ui.add_space(5.0);
                 let mut path_style = self.settings.s3_path_style;
-                if ui
-                    .checkbox(
-                        &mut path_style,
-                        RichText::new("Use path-style addressing (bucket in the path)")
-                            .size(11.5)
-                            .color(theme::c_dim()),
-                    )
-                    .changed()
+                if theme::checkbox(
+                    ui,
+                    &mut path_style,
+                    RichText::new("Use path-style addressing (bucket in the path)")
+                        .size(11.5)
+                        .color(theme::c_dim()),
+                ).changed()
                 {
                     self.settings.s3_path_style = path_style;
                 }
@@ -11002,7 +10983,7 @@ impl SifraApp {
                             |ui| settings_text(ui, "Access key ID", &mut form.keys.access_key, "open-s3-access", false),
                             |ui| settings_text(ui, "Secret key", &mut form.keys.secret_key, "open-s3-secret", true));
                         settings_text(ui, "Session token (optional)", &mut form.keys.session_token, "open-s3-session", true);
-                        ui.checkbox(&mut s3.path_style, "Use path-style addressing");
+                        theme::checkbox(ui, &mut s3.path_style, "Use path-style addressing");
                     };
                     if restoring_primary {
                         draw_fields(ui);
@@ -11041,7 +11022,7 @@ impl SifraApp {
                             egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
                                 for (index, file) in catalog.files.iter().enumerate() {
                                     let mut selected = form.selection.contains(&index);
-                                    if ui.checkbox(&mut selected, &file.name).changed() {
+                                    if theme::checkbox(ui, &mut selected, &file.name).changed() {
                                         if selected {
                                             if catalog.connection.provider == cloud::Provider::ICloud { form.selection.clear(); }
                                             form.selection.insert(index);
@@ -11582,8 +11563,8 @@ impl SifraApp {
                         storage::Typography::Mono, "Mono").changed();
                 });
             });
-            flags.config_changed |= ui.checkbox(&mut self.config.crt_glitch, "CRT glitch").changed();
-            if ui.checkbox(&mut self.config.website_icons, "Download website icons")
+            flags.config_changed |= theme::checkbox(ui, &mut self.config.crt_glitch, "CRT glitch").changed();
+            if theme::checkbox(ui, &mut self.config.website_icons, "Download website icons")
                 .on_hover_text("Downloads contact the websites linked in your items.")
                 .changed()
             {
@@ -11689,7 +11670,7 @@ impl SifraApp {
                     });
             });
             if crate::pairing::XWING_AVAILABLE {
-                flags.config_changed |= ui.checkbox(&mut self.config.hybrid_pairing, "Use X-Wing for pairing")
+                flags.config_changed |= theme::checkbox(ui, &mut self.config.hybrid_pairing, "Use X-Wing for pairing")
                     .on_hover_text("Experimental. Denser QR codes may be harder to scan than with X25519 (default).").changed();
             }
             let defining = self.uses_keychain();
@@ -11826,21 +11807,20 @@ impl SifraApp {
                     });
                 } else {
                     recovery_words_box(ui, &form.words, &mut form.revealed);
-                    let label = if cfg!(target_os = "macos") { "Share PDF" } else { "Save PDF" };
                     if let Some(path) = form.pdf_path.as_mut() {
                         settings_text(ui, "Save .pdf as", path, "rotate-vault-pdf-path", false);
                     }
                     ui.horizontal(|ui| {
                         copy_words = ui.button("Copy").clicked();
                         if let Some(path) = form.pdf_path.as_ref() {
-                            if ui.add_enabled(!path.trim().is_empty(), egui::Button::new(label)).clicked() {
+                            if ui.add_enabled(!path.trim().is_empty(), egui::Button::new("Save PDF")).clicked() {
                                 pdf_destination = Some(storage::expand_tilde(path.trim()));
                             }
                         } else {
-                            export_pdf = ui.button(label).clicked();
+                            export_pdf = ui.button("Save PDF").clicked();
                         }
                     });
-                    ui.checkbox(&mut form.confirmed, "I saved the new Recovery Words");
+                    theme::checkbox(ui, &mut form.confirmed, "I saved the new Recovery Words");
                 }
             }
             if cloud_linked { ui.label("Sync the vault on your other devices before continuing."); }
@@ -11891,22 +11871,16 @@ impl SifraApp {
             }
         }
         if export_pdf {
-            #[cfg(not(target_os = "macos"))]
             if HAS_NATIVE_PICKER {
                 pdf_destination = pick_export_file("Save Recovery Words PDF", "Sifra Recovery Words.pdf", "pdf");
             } else {
                 form.pdf_path = Some(String::new());
             }
         }
-        if (cfg!(target_os = "macos") && export_pdf) || pdf_destination.is_some() {
+        if let Some(path) = pdf_destination {
             let name = self.vault_name(&self.vault_path);
-            let result = recovery_words_pdf(&form.words, &[("Vault", &name)]).and_then(|pdf| {
-                if let Some(path) = pdf_destination { return write_recovery_words_pdf(path, &pdf); }
-                #[cfg(target_os = "macos")]
-                return share_recovery_words_pdf(&pdf);
-                #[cfg(not(target_os = "macos"))]
-                Ok(())
-            });
+            let result = recovery_words_pdf(&form.words, &[("Vault", &name)])
+                .and_then(|pdf| write_recovery_words_pdf(path, &pdf));
             if let Err(error) = result { form.error = Some(error); }
         }
         if !close { self.settings.vault_protection = Some(form); }
@@ -11915,7 +11889,7 @@ impl SifraApp {
     fn settings_vault_security_card(&mut self, ui: &mut egui::Ui) {
         Self::settings_group(ui, |ui| {
             ui.label(theme::heading("Vault security", 16.0));
-            if ui.checkbox(&mut self.config.vault.check_compromised_passwords, "Check compromised passwords").changed() {
+            if theme::checkbox(ui, &mut self.config.vault.check_compromised_passwords, "Check compromised passwords").changed() {
                 self.save_config_quiet();
                 self.audit_updated = None;
                 self.update_password_audit(ui.ctx(), self.config.vault.check_compromised_passwords);
@@ -11955,8 +11929,7 @@ impl SifraApp {
             let label = match &form.result {
                 Some(Ok(())) => {
                     ui.colored_label(theme::c_green(), "Recovery Words match this vault.");
-                    let title = if cfg!(target_os = "macos") { "Share PDF" } else { "Save PDF" };
-                    export_pdf = button_with_icon(ui, title, Some(Icon::External), ButtonTone::Secondary);
+                    export_pdf = button_with_icon(ui, "Save PDF", Some(Icon::Folder), ButtonTone::Secondary);
                     ui.label("The PDF is unencrypted. Store it somewhere safe.");
                     if let Some(path) = form.pdf_path.as_mut() {
                         settings_text(ui, "Save .pdf as", path, "verified-recovery-pdf-path", false);
@@ -11975,25 +11948,19 @@ impl SifraApp {
             close = ui.button(label).clicked();
         });
         if export_pdf {
-            #[cfg(not(target_os = "macos"))]
             if HAS_NATIVE_PICKER {
                 pdf_destination = pick_export_file("Save Recovery Words PDF", "Sifra Recovery Words.pdf", "pdf");
             } else if form.pdf_path.is_none() {
                 form.pdf_path = Some(String::new());
             }
         }
-        if (cfg!(target_os = "macos") && export_pdf) || pdf_destination.is_some() {
+        if let Some(destination) = pdf_destination {
             let vault = self.vault_name(&self.vault_path);
             let location = recovery_pdf_location(&self.config.vault.cloud);
             let mut details = vec![("Vault", vault.as_str())];
             if let Some(location) = &location { details.push(("Cloud location", location.as_str())); }
-            let result = recovery_words_pdf(&form.words, &details).and_then(|pdf| {
-                if let Some(destination) = pdf_destination { return write_recovery_words_pdf(destination, &pdf); }
-                #[cfg(target_os = "macos")]
-                return share_recovery_words_pdf(&pdf);
-                #[cfg(not(target_os = "macos"))]
-                Ok(())
-            });
+            let result = recovery_words_pdf(&form.words, &details)
+                .and_then(|pdf| write_recovery_words_pdf(destination, &pdf));
             match result {
                 Ok(()) => form.pdf_path = None,
                 Err(error) => self.toast(error, ToastKind::Bad),
@@ -12550,14 +12517,14 @@ impl SifraApp {
                     let [left, right] = columns else { unreachable!("two generator option columns") };
                     left.spacing_mut().item_spacing.y = 10.0;
                     right.spacing_mut().item_spacing.y = 10.0;
-                    changed |= left.checkbox(&mut self.generator.upper, "Uppercase (A–Z)").changed();
-                    changed |= left.checkbox(&mut self.generator.digits, "Digits").changed();
-                    changed |= right.checkbox(&mut self.generator.lower, "Lowercase (a–z)").changed();
-                    changed |= right.checkbox(&mut self.generator.pronounceable, "Pronounceable").changed();
+                    changed |= theme::checkbox(left, &mut self.generator.upper, "Uppercase (A–Z)").changed();
+                    changed |= theme::checkbox(left, &mut self.generator.digits, "Digits").changed();
+                    changed |= theme::checkbox(right, &mut self.generator.lower, "Lowercase (a–z)").changed();
+                    changed |= theme::checkbox(right, &mut self.generator.pronounceable, "Pronounceable").changed();
                 });
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    changed |= ui.checkbox(&mut self.generator.symbols, "Symbols").changed();
+                    changed |= theme::checkbox(ui, &mut self.generator.symbols, "Symbols").changed();
                     ui.add_space(8.0);
                     ui.add_enabled_ui(self.generator.symbols, |ui| {
                         text_input(ui, "generator-symbols", &mut self.generator.allowed_symbols, "No symbols", false);

@@ -20,10 +20,14 @@ import android.os.Handler;
 import android.os.PersistableBundle;
 import android.text.Editable;
 import android.text.InputType;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.TextUtils;
 import android.text.TextWatcher;
+import android.text.method.LinkMovementMethod;
+import android.text.style.URLSpan;
 import android.view.Gravity;
 import android.view.View;
-import android.text.TextUtils;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -726,6 +730,14 @@ public final class MainActivity extends Activity {
         LinearLayout settings = body;
         String repository = "https://github.com/emanuelelongo/sifra";
         body = section(settings, "Sifra Password Manager");
+        SpannableString credit = new SpannableString("by Emanuele Longo");
+        credit.setSpan(new URLSpan("http://apps.0x7f.it/"), "by ".length(), credit.length(),
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        TextView author = secondary("");
+        author.setText(credit);
+        author.setLinkTextColor(accentColor);
+        author.setMovementMethod(LinkMovementMethod.getInstance());
+        body.addView(author);
         try {
             android.content.pm.PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
             body.addView(secondary("Version " + info.versionName + " (build " + info.versionCode + ")"));
@@ -734,25 +746,11 @@ public final class MainActivity extends Activity {
         }
         body.addView(secondary("Source-available"));
         button("Sifra website", () -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://sifra.0x7f.it/"))));
-        button("Apache License 2.0 with Commons Clause v1.0",
+        button("Licence",
             () -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(repository + "/blob/main/LICENSE"))));
         button("Source code", () -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(repository))));
 
-        body = section(settings, "Apps & extensions");
-        String release = repository + "/releases/latest";
-        String[][] links = {
-            {"Desktop app", release},
-            {"iPhone & iPad app (TestFlight)", "https://testflight.apple.com/join/2zebeyUk"},
-            {"Android app (APK)", release + "/download/Sifra-Android-arm64-debug.apk"},
-            {"Chrome & Brave extension", release + "/download/Sifra-Chrome-Extension.zip"},
-            {"Firefox extension", release + "/download/Sifra-Firefox-Extension.zip"},
-            {"Browser extension setup", "https://sifra.0x7f.it/guide/sign-in/#browser-extensions"}
-        };
-        for (String[] link : links) {
-            button(link[0], () -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(link[1]))));
-        }
-
-        body = section(settings, "Security algorithms");
+        body = section(settings, "Cryptography notes");
         try {
             JSONArray algorithms = (JSONArray) Core.run(0, "aboutAlgorithms");
             for (int i = 0; i < algorithms.length(); i++) {

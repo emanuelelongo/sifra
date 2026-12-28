@@ -576,8 +576,7 @@ async function operate(message) {
     if (type === "set-entry-website") return requireUnlocked(entry);
     const username = current.fillMode === "username" || current.canFillUsername;
     const password = current.fillMode === "password";
-    if (current.fillMode !== target.fillMode || !{ username, password, both: username && password }[fields]
-        || !["username", "password", "both"].includes(fields)) {
+    if (current.fillMode !== target.fillMode || !(fields === "username" && username || fields === "password" && password)) {
       throw "The sign-in fields changed. Open Sifra again.";
     }
     const { credential } = await requireUnlocked({ ...entry, fields });

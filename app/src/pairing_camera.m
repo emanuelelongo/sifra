@@ -19,45 +19,6 @@ void sifra_set_application_icon(const uint8_t *png, size_t length) {
     }
 }
 
-@interface SifraPDFShareDelegate : NSObject <NSSharingServicePickerDelegate>
-@end
-
-static NSSharingServicePicker *sifraPDFSharePicker;
-
-@implementation SifraPDFShareDelegate
-- (void)sharingServicePicker:(NSSharingServicePicker *)picker didChooseSharingService:(NSSharingService *)service {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (sifraPDFSharePicker == picker) sifraPDFSharePicker = nil;
-    });
-}
-@end
-
-bool sifra_share_recovery_words_pdf(const uint8_t *bytes, size_t length) {
-    @autoreleasepool {
-        NSWindow *window = NSApplication.sharedApplication.keyWindow;
-        NSView *view = window.contentView;
-        if (view == nil || bytes == NULL || length == 0) return false;
-        NSData *data = [NSData dataWithBytes:bytes length:length];
-        NSItemProvider *provider = [[NSItemProvider alloc] init];
-        provider.suggestedName = @"Sifra Recovery Words.pdf";
-        [provider registerDataRepresentationForTypeIdentifier:@"com.adobe.pdf"
-                                                   visibility:NSItemProviderRepresentationVisibilityAll
-                                                  loadHandler:^NSProgress *(void (^completion)(NSData *, NSError *)) {
-            completion(data, nil);
-            return nil;
-        }];
-        static SifraPDFShareDelegate *delegate;
-        if (delegate == nil) delegate = [[SifraPDFShareDelegate alloc] init];
-        [sifraPDFSharePicker close];
-        sifraPDFSharePicker = [[NSSharingServicePicker alloc] initWithItems:@[provider]];
-        sifraPDFSharePicker.delegate = delegate;
-        NSPoint point = [view convertPoint:window.mouseLocationOutsideOfEventStream fromView:nil];
-        if (!NSPointInRect(point, view.bounds)) point = NSMakePoint(NSMidX(view.bounds), NSMidY(view.bounds));
-        [sifraPDFSharePicker showRelativeToRect:NSMakeRect(point.x, point.y, 1, 1) ofView:view preferredEdge:NSMinYEdge];
-        return true;
-    }
-}
-
 typedef void (*SifraPreview)(const void *, const uint8_t *, size_t, size_t, size_t);
 
 static NSArray<AVCaptureDevice *> *cameras(void) {

@@ -81,7 +81,6 @@ pub fn search_entries<'a>(entries: &'a [Entry], vault_name: &'a str, terms: &'a 
 pub enum ManualFill {
     Username,
     Password,
-    Both,
 }
 
 fn manual_username(section: &Section) -> Option<&str> {
@@ -133,11 +132,11 @@ pub fn manual_fill<'a>(entry: &'a Entry, section: &str, fields: ManualFill) -> R
     let section = entry.sections.iter().find(|candidate| candidate.id == section)
         .ok_or("This login is no longer available.")?;
     let username = match fields {
-        ManualFill::Username | ManualFill::Both => manual_username(section).ok_or("This login has no username.")?,
+        ManualFill::Username => manual_username(section).ok_or("This login has no username.")?,
         ManualFill::Password => "",
     };
     let password = match fields {
-        ManualFill::Password | ManualFill::Both => manual_password(section).ok_or("This login has no password.")?,
+        ManualFill::Password => manual_password(section).ok_or("This login has no password.")?,
         ManualFill::Username => "",
     };
     Ok(Credential { username, password })
@@ -354,14 +353,14 @@ mod tests {
         entry.sections[0].fields[1].value = "password".into();
         assert_eq!(manual_fill(&entry, &section, ManualFill::Username).unwrap().password, "");
         assert_eq!(manual_fill(&entry, &section, ManualFill::Password).unwrap().username, "");
-        assert_eq!(manual_fill(&entry, &section, ManualFill::Both).unwrap().password, "password");
+        assert_eq!(manual_fill(&entry, &section, ManualFill::Password).unwrap().password, "password");
         let revision = entry.updated_at;
         set_website(&mut entry, &section, site, revision).unwrap();
         assert!(set_website(&mut entry, &section, "https://other.example.test", revision).is_err());
         vault.entries.push(entry);
         assert_eq!(fill(&vault, site, &section).unwrap().username, "alice");
         assert!(fill(&vault, "https://other.example.test", &section).is_err());
-        assert_eq!(manual_fill(&vault.entries[0], &section, ManualFill::Both).unwrap().username, "alice");
+        assert_eq!(manual_fill(&vault.entries[0], &section, ManualFill::Username).unwrap().username, "alice");
     }
 
     #[test]

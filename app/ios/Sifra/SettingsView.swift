@@ -1183,32 +1183,21 @@ private struct SifraAboutContent: View {
                     Text("Sifra Password Manager")
                         .sifraFont(.headline)
                         .accessibilityAddTraits(.isHeader)
+                    HStack(spacing: 4) {
+                        Text("by")
+                        Link("Emanuele Longo", destination: URL(string: "http://apps.0x7f.it/")!)
+                    }
                     Text(version)
                     Text("Source-available")
                     Link("Sifra website", destination: URL(string: "https://sifra.0x7f.it/")!)
-                    Link("Apache License 2.0 with Commons Clause v1.0", destination: URL(string: "\(repository)/blob/main/LICENSE")!)
+                    Link("Licence", destination: URL(string: "\(repository)/blob/main/LICENSE")!)
                     Link("Source code", destination: URL(string: repository)!)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             SifraCard {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Apps & extensions")
-                        .sifraFont(.headline)
-                        .accessibilityAddTraits(.isHeader)
-                    Link("Desktop app", destination: URL(string: "\(repository)/releases/latest")!)
-                    Link("iPhone & iPad app (TestFlight)", destination: URL(string: "https://testflight.apple.com/join/2zebeyUk")!)
-                    Link("Android app (APK)", destination: URL(string: "\(repository)/releases/latest/download/Sifra-Android-arm64-debug.apk")!)
-                    Link("Chrome & Brave extension", destination: URL(string: "\(repository)/releases/latest/download/Sifra-Chrome-Extension.zip")!)
-                    Link("Firefox extension", destination: URL(string: "\(repository)/releases/latest/download/Sifra-Firefox-Extension.zip")!)
-                    Link("Browser extension setup", destination: URL(string: "https://sifra.0x7f.it/guide/sign-in/#browser-extensions")!)
-                    Link("Set up Password AutoFill", destination: URL(string: "https://sifra.0x7f.it/guide/sign-in/#set-up-password-autofill-on-iphone-or-ipad")!)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            SifraCard {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Security algorithms")
+                    Text("Cryptography notes")
                         .sifraFont(.headline)
                         .accessibilityAddTraits(.isHeader)
                     if let algorithms = try? SifraCore.securityAlgorithms() {

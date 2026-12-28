@@ -174,13 +174,12 @@ function loginForm(operation, expectedUrl, values) {
   }
   if (operation === "fill-manual") {
     if (fillMode !== values.fillMode) return null;
-    const username = fillMode === "username" ? firstStep : fillMode === "password" ? usernameFor(forFill) : null;
-    const password = fillMode === "password" ? forFill : null;
-    if ((values.username && !username) || (values.password && !password)) return null;
-    const entries = [];
-    if (values.username) entries.push([username, values.username]);
-    if (values.password) entries.push([password, values.password]);
-    return entries.length ? fillInputs(entries) : null;
+    if (values.username && !values.password) {
+      const username = fillMode === "username" ? firstStep : fillMode === "password" ? usernameFor(forFill) : null;
+      return username ? fillInputs([[username, values.username]]) : null;
+    }
+    return !values.username && values.password && fillMode === "password"
+      ? fillInputs([[forFill, values.password]]) : null;
   }
   if (!["capture", "submitted-password", "fill"].includes(operation)) return null;
   if (operation !== "capture" && fillMode !== "password") return null;
